@@ -6,6 +6,11 @@
 # Whoever can sign with this key can mint code those grants trust, so the key lives in its own
 # keychain with its own password, locked again a minute after use: no program can sign silently.
 # Run it in a terminal; it asks for that password.
+#
+# --replace retires the current key for a new one: builds signed with the old key, released ones
+# included, no longer meet the requirement of the new builds, so they cannot borrow grants given
+# to them. The old keychain is moved aside, not deleted. Everyone grants Full Disk Access and the
+# Keychain item again, and copies of the old builds cannot update themselves to the new ones.
 set -euo pipefail
 
 name="ytmusic-tray local signing"
@@ -25,8 +30,27 @@ for old in $(identities_in "$login"); do
     echo "Removed the old signing identity from the login keychain."
 done
 
+if [[ -e "$keychain" && "${1:-}" == "--replace" ]]; then
+    retired="${keychain%.keychain-db}-retired-$(date +%Y%m%d-%H%M%S).keychain-db"
+    # Off the search list first, if it is there, so nothing finds the old key by name any more.
+    remaining=()
+    listed=no
+    while IFS= read -r entry; do
+        entry="${entry#"${entry%%[![:space:]]*}"}"
+        entry="${entry%\"}"; entry="${entry#\"}"
+        if [[ "$entry" == "$keychain" ]]; then listed=yes; else remaining+=("$entry"); fi
+    done < <(security list-keychains -d user)
+    if [[ "$listed" == yes && "${#remaining[@]}" -gt 0 ]]; then
+        security list-keychains -d user -s "${remaining[@]}"
+    elif [[ "$listed" == yes ]]; then
+        security list-keychains -d user -s "$login"
+    fi
+    mv "$keychain" "$retired"
+    echo "The old signing keychain is now $retired."
+    echo "Once the new build is installed and works, delete it: security delete-keychain \"$retired\""
+fi
 if [[ -e "$keychain" ]]; then
-    echo "The signing keychain already exists: $keychain"
+    echo "The signing keychain already exists: $keychain (--replace makes a new key)"
     exit 0
 fi
 

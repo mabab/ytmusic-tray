@@ -186,6 +186,16 @@ app keeps Full Disk Access and the Keychain grant across rebuilds. Without it th
 ad-hoc, and both grants have to be given again after each rebuild. The binary is built with the
 builder's home folder removed from it.
 
+`make-signing-cert.sh --replace` retires the key for a new one and moves the old keychain aside;
+delete it with `security delete-keychain` once the new build is installed, since whoever can sign
+with the old key can still make updates that old copies accept. Builds signed with the old key,
+released ones included, do not meet the new builds' requirement, so grants given to builds on the
+new key do not reach them. Grants given earlier can stay behind: in Keychain Access, open the
+browser's "… Safe Storage" item, Access Control, and remove the older Дзиґа entry. Everyone gives
+Full Disk Access and the Keychain item again, and installs the next release with its installer:
+copies on the old key refuse an update signed with the new one. The key was replaced in 0.1.5, because 0.1.0 and 0.1.1 still
+started yt-dlp as part of the app.
+
 The icon is drawn by `scripts/make-icon.py` (needs Pillow). The screenshots come from the demo
 mode:
 
