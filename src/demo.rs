@@ -1,6 +1,6 @@
 //! Debug builds only: `YTMUSIC_DEMO=queue|playlists|likes|podcasts` starts the panel open on that
 //! tab with invented songs, drawn covers and silent playback, for README screenshots. It reads no
-//! Chrome data, makes no network calls and writes nothing.
+//! kept sign-in, makes no network calls and writes nothing.
 
 use std::num::NonZero;
 use std::sync::Arc;
@@ -242,7 +242,9 @@ pub fn deps(live: Deps) -> Deps {
     }])
     .expect("the demo session has a SAPISID");
     Deps {
-        read_session: Arc::new(move || Ok(session.clone())),
+        read_session: Arc::new(move |_| Ok(session.clone())),
+        browser: Some(crate::session::Browser::Chrome),
+        choose_browser: Arc::new(|_| {}),
         loader: Arc::new(SilentLoader),
         youtube: Arc::new(DemoYouTube),
         prepare: Arc::new(|_, _| {}),

@@ -1,7 +1,12 @@
-//! The YouTube session borrowed from Chrome. It lives only in memory: no `Serialize`, and `Debug`
-//! prints cookie names only.
+//! The YouTube session borrowed from the browser the owner chose. It is read anew at every start and
+//! lives only in memory: no `Serialize`, and `Debug` prints cookie names only.
 
-mod chrome;
+mod browser;
+mod chromium;
+mod firefox;
+mod safari;
+
+pub use browser::{Browser, choose, chosen};
 
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -35,29 +40,52 @@ impl std::fmt::Debug for Session {
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum SessionError {
-    #[error("{}", crate::i18n::t("у Chrome немає сесії YouTube; спершу увійдіть у YouTube в Chrome", "Chrome has no YouTube session; sign in to YouTube in Chrome first"))]
-    NoYoutubeSession,
-    #[error("{}", crate::i18n::t("доступ до cookies Chrome заборонено", "access to Chrome's cookies was denied"))]
-    AccessDenied,
-    /// macOS privacy protection keeps the app out of Chrome's data folder (an app bundle has no
+    #[error("{}", no_session(.0))]
+    NoYoutubeSession(Browser),
+    #[error("{}", denied(.0))]
+    AccessDenied(Browser),
+    /// macOS privacy protection keeps the app out of the browser's data (an app bundle has no
     /// access the terminal had); the owner grants Full Disk Access once.
-    #[error("{}", crate::i18n::t(
-        "macOS не дає застосунку доступу до даних Chrome. Відкрийте налаштування й перетягніть значок нижче в список «Повний доступ до диска», тоді знову натисніть «Увійти через Chrome».",
-        "macOS keeps the app out of Chrome's data. Open Settings, drag the icon below into the Full Disk Access list, then click “Sign in with Chrome” again."
-    ))]
-    PrivacyBlocked,
-    #[error("{what}: {0}", what = crate::i18n::t("не вдалося прочитати cookies Chrome", "could not read Chrome's cookies"))]
-    Other(String),
+    #[error("{}", blocked_text(.0))]
+    PrivacyBlocked(Browser),
+    #[error("{what}: {1}", what = could_not_read(.0))]
+    Other(Browser, String),
+}
+
+fn no_session(browser: &Browser) -> String {
+    let name = browser.name();
+    crate::i18n::trf!(
+        "У {name} немає входу в YouTube. Увійдіть на music.youtube.com у {name} і спробуйте ще раз.",
+        "{name} is not signed in to YouTube. Sign in on music.youtube.com in {name} and try again."
+    )
+}
+
+fn denied(browser: &Browser) -> String {
+    let name = browser.name();
+    crate::i18n::trf!(
+        "Доступ до cookies {name} заборонено. Спробуйте ще раз і дозвольте доступ у вікні Зв'язки ключів.",
+        "Access to {name}'s cookies was denied. Try again and allow it in the Keychain prompt."
+    )
+}
+
+fn blocked_text(browser: &Browser) -> String {
+    let name = browser.name();
+    crate::i18n::trf!(
+        "macOS не дає Дзизі прочитати дані {name}. Відкрийте налаштування й перетягніть значок нижче в список «Повний доступ до диска». Далі Дзиґа продовжить сама.",
+        "macOS keeps the app out of {name}'s data. Open Settings and drag the icon below into the Full Disk Access list. The app goes on by itself after that."
+    )
+}
+
+fn could_not_read(browser: &Browser) -> String {
+    let name = browser.name();
+    crate::i18n::trf!("не вдалося прочитати cookies {name}", "could not read {name}'s cookies")
 }
 
 impl Session {
-    /// Builds a session; fails with `NoYoutubeSession` when no SAPISID-type cookie is present.
-    pub fn new(cookies: Vec<SessionCookie>) -> Result<Self, SessionError> {
+    /// Builds a session; `None` when no SAPISID-type cookie is present, so nobody is signed in.
+    pub fn new(cookies: Vec<SessionCookie>) -> Option<Self> {
         let session = Self { cookies: usable_cookies(cookies, now_secs()) };
-        if session.sapisid().is_none() {
-            return Err(SessionError::NoYoutubeSession);
-        }
-        Ok(session)
+        session.sapisid().is_some().then_some(session)
     }
 
     fn sapisid(&self) -> Option<&str> {
@@ -200,25 +228,36 @@ fn remove_cookie_files_in(dirs: &[&std::path::Path]) {
     }
 }
 
-/// Reads the YouTube cookies of Chrome's Default profile. Blocking: may show the Keychain prompt.
-pub fn from_chrome() -> Result<Session, SessionError> {
-    Session::new(chrome::read()?)
+/// Reads the YouTube session of `browser`. Blocking: may show the Keychain prompt.
+pub fn from_browser(browser: Browser) -> Result<Session, SessionError> {
+    let cookies = match browser.store() {
+        browser::Store::Chromium { dirs, service, account } => chromium::read(browser, dirs, service, account)?,
+        browser::Store::Firefox => firefox::read()?,
+        browser::Store::Safari => safari::read()?,
+    };
+    Session::new(cookies).ok_or(SessionError::NoYoutubeSession(browser))
 }
 
-fn classify(error: impl std::fmt::Display) -> SessionError {
-    let text = error.to_string();
-    let lower = text.to_lowercase();
-    if lower.contains("unable to open database file") {
-        return SessionError::PrivacyBlocked;
-    }
-    if ["keychain", "denied", "not permitted", "user interaction", "safe storage"]
-        .iter()
-        .any(|needle| lower.contains(needle))
-    {
-        SessionError::AccessDenied
-    } else {
-        SessionError::Other(text)
-    }
+/// Whether the app still needs Full Disk Access to read `browser`'s cookies. Opens one file and
+/// asks the Keychain nothing, so it can be checked every few seconds.
+pub fn blocked(browser: Browser) -> bool {
+    let path = match browser.store() {
+        browser::Store::Chromium { dirs, .. } => chromium::cookie_path(dirs),
+        browser::Store::Firefox => firefox::profiles_ini(),
+        browser::Store::Safari => safari::cookie_path(),
+    };
+    path.is_some_and(|path| browser::refused(&path))
+}
+
+/// For the live tests: the session of the chosen browser, Chrome when none was chosen.
+#[cfg(test)]
+pub fn live_session() -> Result<Session, SessionError> {
+    from_browser(chosen().unwrap_or(Browser::Chrome))
+}
+
+/// Deletes the Keychain item where version 0.1.2 kept a pasted sign-in, if it is there.
+pub fn forget_pasted() {
+    let _ = security_framework::passwords::delete_generic_password("local.ytmusic-tray", "youtube-session");
 }
 
 #[cfg(test)]
@@ -255,7 +294,7 @@ mod tests {
 
     #[test]
     fn session_without_sapisid_is_rejected() {
-        assert_eq!(Session::new(vec![cookie("PREF", "x")]).unwrap_err(), SessionError::NoYoutubeSession);
+        assert!(Session::new(vec![cookie("PREF", "x")]).is_none());
     }
 
     #[test]
@@ -320,12 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn classifies_keychain_errors_as_denied() {
-        assert_eq!(classify("Keychain access failed"), SessionError::AccessDenied);
-        assert_eq!(classify("disk full"), SessionError::Other("disk full".into()));
-    }
-
-    #[test]
     fn cookies_with_control_characters_in_any_field_are_dropped() {
         let cookie = |name: &str, path: &str| SessionCookie {
             domain: ".youtube.com".into(),
@@ -366,15 +399,11 @@ mod tests {
     }
 
     #[test]
-    fn a_blocked_cookie_database_asks_for_full_disk_access() {
-        let error = "unable to open database file: file:///x/Cookies?mode=ro&immutable=1";
-        assert_eq!(classify(error), SessionError::PrivacyBlocked);
-    }
-
-    #[test]
-    #[ignore = "reads the owner's Chrome profile; run with --ignored"]
-    fn live_chrome_has_youtube_session() {
-        let session = from_chrome().expect("signed-in YouTube session in Chrome");
+    #[ignore = "reads the owner's browser profile; set YTMUSIC_BROWSER (default chrome); run with --ignored"]
+    fn live_browser_has_youtube_session() {
+        let id = std::env::var("YTMUSIC_BROWSER").unwrap_or_else(|_| "chrome".into());
+        let browser = Browser::from_id(&id).expect("a known browser id");
+        let session = from_browser(browser).expect("signed-in YouTube session");
         assert!(session.cookie_header().contains("SAPISID"));
     }
 }

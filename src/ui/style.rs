@@ -19,13 +19,30 @@ pub const FOCUS: Color32 = Color32::from_rgb(10, 132, 255);
 /// Uses the Mac's own system font (read from the system at runtime, not bundled) ahead of egui's
 /// default font. Without it egui keeps its default and the panel still works.
 pub fn install_system_font(ctx: &egui::Context) {
-    let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNS.ttf") else { return };
+    let Some(bytes) = map_file("/System/Library/Fonts/SFNS.ttf") else { return };
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("system".into(), Arc::new(egui::FontData::from_owned(bytes)));
+    fonts.font_data.insert("system".into(), Arc::new(egui::FontData::from_static(bytes)));
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
         family.insert(0, "system".into());
     }
     ctx.set_fonts(fonts);
+}
+
+/// Maps a file read-only for the rest of the process, instead of reading it into memory: macOS
+/// pages in only the parts in use and can drop them again, and they do not count as the app's
+/// memory. Meant for system files, which sit on the read-only system volume and cannot change.
+fn map_file(path: &str) -> Option<&'static [u8]> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::File::open(path).ok()?;
+    let len = usize::try_from(file.metadata().ok()?.len()).ok().filter(|len| *len > 0)?;
+    // SAFETY: a private read-only mapping of an open file; it outlives the descriptor and is never
+    // unmapped, so the slice stays valid for the process's lifetime.
+    let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
+    if ptr == libc::MAP_FAILED {
+        return None;
+    }
+    // SAFETY: `len` readable bytes start at `ptr`, as mapped above.
+    Some(unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), len) })
 }
 
 /// Dense enough that secondary text keeps about 4:1 even over a light desktop.

@@ -16,7 +16,7 @@ use crate::audio::loader::{LiveLoader, Loader};
 use crate::audio::output::{Output, RodioOutput};
 use crate::audio::player::{Effect, LoadRequest, Loaded, Player, Snapshot};
 use crate::extract::{ExtractFuture, LinkCache, Prefetcher, Priority, YtDlp};
-use crate::session::{self, Session, SessionError};
+use crate::session::{self, Browser, Session, SessionError};
 use crate::ytm::{Client, Page, Playlist, Shelf, Track, YtmError};
 pub use generated::Generated;
 pub use youtube::ListKey;
@@ -44,8 +44,8 @@ const TICK: Duration = Duration::from_millis(250);
 
 fn session_ended() -> &'static str {
     crate::i18n::t(
-        "Сесія YouTube завершилась. Увійдіть у YouTube в Chrome і натисніть «Увійти через Chrome».",
-        "Your YouTube session has ended. Sign in to YouTube in Chrome and click “Sign in with Chrome”.",
+        "Сесія YouTube завершилась. Увійдіть на music.youtube.com у браузері й виберіть його нижче.",
+        "Your YouTube session has ended. Sign in on music.youtube.com in your browser and choose it below.",
     )
 }
 
@@ -53,7 +53,10 @@ fn session_ended() -> &'static str {
 pub enum Command {
     #[cfg_attr(not(test), allow(dead_code))]
     Ping,
-    SignIn,
+    /// Take the session from this browser and remember the choice.
+    SignIn(Browser),
+    /// Forget the chosen browser, so the panel asks again.
+    SignOut,
     LoadLibrary,
     /// Recommended playlist shelves of the home page.
     LoadHome,
@@ -80,6 +83,8 @@ pub enum Event {
     SignedIn,
     /// `Some(message)` when an attempt failed; `None` when there simply is no session yet.
     SignedOut(Option<String>),
+    /// macOS keeps the app out of this browser's data until the owner grants Full Disk Access.
+    NeedsDiskAccess(Browser),
     /// A track could not be played; the message is for the panel.
     TrackFailed(String),
     Library(Result<Vec<Playlist>, String>),
@@ -94,7 +99,9 @@ pub enum Event {
 /// Wakes the UI after an event was queued. The real app passes `egui::Context::request_repaint`.
 pub type Waker = Box<dyn Fn() + Send + Sync>;
 
-pub type SessionReader = Arc<dyn Fn() -> Result<Session, SessionError> + Send + Sync>;
+pub type SessionReader = Arc<dyn Fn(Browser) -> Result<Session, SessionError> + Send + Sync>;
+/// Saves the owner's choice of browser, or with `None` forgets it.
+pub type BrowserChooser = Arc<dyn Fn(Option<Browser>) + Send + Sync>;
 
 pub type OutputOpener = Arc<dyn Fn() -> Result<Box<dyn Output>, String> + Send + Sync>;
 /// Records a like (`true`) or unlike that went through on the account.
@@ -107,6 +114,9 @@ pub type Preparer = Arc<dyn Fn(Vec<String>, Option<Session>) + Send + Sync>;
 
 pub struct Deps {
     pub read_session: SessionReader,
+    /// The browser chosen at an earlier start.
+    pub browser: Option<Browser>,
+    pub choose_browser: BrowserChooser,
     pub loader: Arc<dyn Loader>,
     pub open_output: OutputOpener,
     pub youtube: Arc<dyn YouTube>,
@@ -127,7 +137,9 @@ impl Deps {
         let prefetcher = Prefetcher::new(cache.clone(), Arc::new(extractor));
         prefetcher.start(runtime);
         Self {
-            read_session: Arc::new(session::from_chrome),
+            read_session: Arc::new(session::from_browser),
+            browser: session::chosen(),
+            choose_browser: Arc::new(session::choose),
             loader: Arc::new(LiveLoader::new(cache, runtime.clone())),
             open_output: Arc::new(|| RodioOutput::open().map(|o| Box::new(o) as Box<dyn Output>)),
             youtube: Arc::new(LiveYouTube(Arc::new(Client::new()))),
@@ -193,15 +205,21 @@ fn build_generated(youtube: Arc<dyn YouTube>, session: Session) -> YtFuture<Vec<
 #[derive(Debug)]
 enum SessionUpdate {
     Same,
-    /// Re-read from Chrome after YouTube said signed out, and the retry went through.
+    /// Re-read from the browser after YouTube said signed out, and the retry went through.
     Fresh(Session),
-    /// Signed out even after re-reading: the panel must show Sign in.
-    Ended,
+    /// This session was rejected even after re-reading: the panel must show Sign in, unless the
+    /// owner has signed in anew in the meantime.
+    Ended(Session),
 }
 
-/// Runs a YouTube call. When YouTube says signed out, re-reads the session from Chrome once and
-/// retries with it.
-async fn call_with_retry<T, F, Fut>(session: Option<Session>, reader: SessionReader, op: F) -> (Result<T, YtmError>, SessionUpdate)
+/// Runs a YouTube call. When YouTube says signed out, re-reads the session from the browser once
+/// and retries with it: the browser may hold renewed cookies.
+async fn call_with_retry<T, F, Fut>(
+    session: Option<Session>,
+    reader: SessionReader,
+    browser: Option<Browser>,
+    op: F,
+) -> (Result<T, YtmError>, SessionUpdate)
 where
     F: Fn(Session) -> Fut,
     Fut: Future<Output = Result<T, YtmError>>,
@@ -209,16 +227,23 @@ where
     let Some(session) = session else {
         return (Err(YtmError::SignedOut), SessionUpdate::Same);
     };
-    match op(session).await {
+    match op(session.clone()).await {
         Err(YtmError::SignedOut) => {}
         other => return (other, SessionUpdate::Same),
     }
-    let fresh = tokio::task::spawn_blocking(move || reader()).await;
-    let Ok(Ok(fresh)) = fresh else {
-        return (Err(YtmError::SignedOut), SessionUpdate::Ended);
+    let Some(browser) = browser else {
+        return (Err(YtmError::SignedOut), SessionUpdate::Ended(session));
+    };
+    let fresh = match tokio::task::spawn_blocking(move || reader(browser)).await {
+        Ok(Ok(fresh)) => fresh,
+        Ok(Err(SessionError::NoYoutubeSession(_))) => {
+            return (Err(YtmError::SignedOut), SessionUpdate::Ended(session));
+        }
+        // A locked Keychain or a refused file says nothing about the session: keep it.
+        _ => return (Err(YtmError::SignedOut), SessionUpdate::Same),
     };
     match op(fresh.clone()).await {
-        Err(YtmError::SignedOut) => (Err(YtmError::SignedOut), SessionUpdate::Ended),
+        Err(YtmError::SignedOut) => (Err(YtmError::SignedOut), SessionUpdate::Ended(session)),
         other => (other, SessionUpdate::Fresh(fresh)),
     }
 }
@@ -251,11 +276,14 @@ struct Core {
     internal: mpsc::UnboundedSender<Internal>,
     /// The track whose upcoming links were last prepared.
     prepared_for: Option<String>,
+    /// Where the session comes from; `None` until the owner chooses.
+    browser: Option<Browser>,
 }
 
 impl Core {
     fn new(deps: Deps, events: std_mpsc::Sender<Event>, waker: Waker, internal: mpsc::UnboundedSender<Internal>) -> Self {
-        Self { deps, session: None, events, waker, player: None, playback: Arc::default(), internal, prepared_for: None }
+        let browser = deps.browser;
+        Self { deps, session: None, events, waker, player: None, playback: Arc::default(), internal, prepared_for: None, browser }
     }
 
     fn emit(&self, event: Event) -> bool {
@@ -264,22 +292,26 @@ impl Core {
         ok
     }
 
-    async fn read_session(&self) -> Result<Session, SessionError> {
+    async fn read_session(&self, browser: Browser) -> Result<Session, SessionError> {
         let reader = self.deps.read_session.clone();
-        tokio::task::spawn_blocking(move || reader())
+        tokio::task::spawn_blocking(move || reader(browser))
             .await
-            .unwrap_or_else(|e| Err(SessionError::Other(e.to_string())))
+            .unwrap_or_else(|e| Err(SessionError::Other(browser, e.to_string())))
     }
 
-    /// `explicit` is true for the Sign in button: then a missing session is reported as an error.
-    async fn sign_in(&mut self, explicit: bool) {
-        match self.read_session().await {
+    /// Reads the session from the chosen browser; with none chosen the panel asks which one.
+    async fn sign_in(&mut self) {
+        let Some(browser) = self.browser else {
+            self.emit(Event::SignedOut(None));
+            return;
+        };
+        match self.read_session(browser).await {
             Ok(session) => {
                 self.session = Some(session);
                 self.emit(Event::SignedIn);
             }
-            Err(SessionError::NoYoutubeSession) if !explicit => {
-                self.emit(Event::SignedOut(None));
+            Err(SessionError::PrivacyBlocked(browser)) => {
+                self.emit(Event::NeedsDiskAccess(browser));
             }
             Err(error) => {
                 self.emit(Event::SignedOut(Some(error.to_string())));
@@ -287,8 +319,15 @@ impl Core {
         }
     }
 
+    fn sign_out(&mut self) {
+        self.session = None;
+        self.browser = None;
+        (self.deps.choose_browser)(None);
+        self.emit(Event::SignedOut(None));
+    }
+
     /// Runs a YouTube call with the current session. When YouTube says the session is signed out,
-    /// re-reads the session from Chrome once and retries; if that fails too, drops the session and
+    /// re-reads the session from the browser once and retries; if that fails too, drops the session and
     /// tells the UI to show the sign-in button.
     #[cfg(test)]
     async fn with_session<T, F, Fut>(&mut self, op: F) -> Result<T, YtmError>
@@ -296,7 +335,7 @@ impl Core {
         F: Fn(Session) -> Fut,
         Fut: Future<Output = Result<T, YtmError>>,
     {
-        let (result, update) = call_with_retry(self.session.clone(), self.deps.read_session.clone(), op).await;
+        let (result, update) = call_with_retry(self.session.clone(), self.deps.read_session.clone(), self.browser, op).await;
         self.apply_session(update);
         result
     }
@@ -305,10 +344,13 @@ impl Core {
         match update {
             SessionUpdate::Same => {}
             SessionUpdate::Fresh(session) => self.session = Some(session),
-            SessionUpdate::Ended => {
-                if self.session.take().is_some() {
-                    self.emit(Event::SignedOut(Some(session_ended().into())));
+            SessionUpdate::Ended(rejected) => {
+                let current = self.session.as_ref().map(Session::cookie_header);
+                if current != Some(rejected.cookie_header()) {
+                    return;
                 }
+                self.session = None;
+                self.emit(Event::SignedOut(Some(session_ended().into())));
             }
         }
     }
@@ -320,9 +362,9 @@ impl Core {
         Op: Fn(Session) -> YtFuture<T> + Send + Sync + 'static,
         Done: FnOnce(Result<T, YtmError>, SessionUpdate) -> Internal + Send + 'static,
     {
-        let (session, reader, internal) = (self.session.clone(), self.deps.read_session.clone(), self.internal.clone());
+        let (session, reader, browser, internal) = (self.session.clone(), self.deps.read_session.clone(), self.browser, self.internal.clone());
         tokio::spawn(async move {
-            let (result, update) = call_with_retry(session, reader, op).await;
+            let (result, update) = call_with_retry(session, reader, browser, op).await;
             let _ = internal.send(done(result, update));
         });
     }
@@ -330,8 +372,14 @@ impl Core {
     async fn handle(&mut self, command: Command) -> bool {
         match command {
             Command::Ping => self.emit(Event::Pong),
-            Command::SignIn => {
-                self.sign_in(true).await;
+            Command::SignIn(browser) => {
+                self.browser = Some(browser);
+                (self.deps.choose_browser)(Some(browser));
+                self.sign_in().await;
+                true
+            }
+            Command::SignOut => {
+                self.sign_out();
                 true
             }
             Command::LoadLibrary => {
@@ -514,8 +562,8 @@ impl Core {
     }
 }
 
-/// Spawns the Core actor on `runtime` and returns the UI side of its channels. The actor tries to
-/// sign in from Chrome right away.
+/// Spawns the Core actor on `runtime` and returns the UI side of its channels. The actor signs in
+/// with the kept session right away.
 pub fn spawn(runtime: &tokio::runtime::Handle, deps: Deps, waker: Waker) -> CoreHandle {
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
     let (evt_tx, evt_rx) = std_mpsc::channel();
@@ -523,7 +571,7 @@ pub fn spawn(runtime: &tokio::runtime::Handle, deps: Deps, waker: Waker) -> Core
     let mut core = Core::new(deps, evt_tx, waker, internal_tx);
     let playback = core.playback.clone();
     runtime.spawn(async move {
-        core.sign_in(false).await;
+        core.sign_in().await;
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -606,7 +654,9 @@ pub(crate) mod tests {
             }
         }
         Deps {
-            read_session: Arc::new(reader),
+            read_session: Arc::new(move |_| reader()),
+            browser: Some(Browser::Chrome),
+            choose_browser: Arc::new(|_| {}),
             loader: Arc::new(NoLoader),
             open_output: Arc::new(|| Err("no audio in this test".into())),
             youtube: Arc::new(FakeYouTube::default()),
@@ -777,20 +827,48 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn startup_without_session_is_quietly_signed_out() {
-        let (_rt, core) = start(|| Err(SessionError::NoYoutubeSession));
+    fn startup_without_a_chosen_browser_asks_quietly() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut deps = test_deps(|| panic!("no browser to read"));
+        deps.browser = None;
+        let core = spawn(rt.handle(), deps, Box::new(|| {}));
         assert_eq!(next(&core), Event::SignedOut(None));
     }
 
     #[test]
-    fn sign_in_button_reports_why_it_failed() {
-        let (_rt, core) = start(|| Err(SessionError::NoYoutubeSession));
-        next(&core);
-        core.commands.send(Command::SignIn).unwrap();
-        assert_eq!(
-            next(&core),
-            Event::SignedOut(Some(SessionError::NoYoutubeSession.to_string()))
-        );
+    fn a_browser_without_youtube_says_why() {
+        let (_rt, core) = start(|| Err(SessionError::NoYoutubeSession(Browser::Chrome)));
+        assert_eq!(next(&core), Event::SignedOut(Some(SessionError::NoYoutubeSession(Browser::Chrome).to_string())));
+    }
+
+    #[test]
+    fn a_refused_browser_asks_for_disk_access() {
+        let (_rt, core) = start(|| Err(SessionError::PrivacyBlocked(Browser::Chrome)));
+        assert_eq!(next(&core), Event::NeedsDiskAccess(Browser::Chrome));
+    }
+
+    #[test]
+    fn choosing_a_browser_remembers_it_and_signing_out_forgets_it() {
+        let chosen: Arc<Mutex<Vec<Option<Browser>>>> = Arc::default();
+        let log = chosen.clone();
+        let read: Arc<Mutex<Vec<Browser>>> = Arc::default();
+        let reads = read.clone();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut deps = test_deps(|| unreachable!());
+        deps.browser = None;
+        deps.read_session = Arc::new(move |browser| {
+            reads.lock().unwrap().push(browser);
+            Ok(fake_session())
+        });
+        deps.choose_browser = Arc::new(move |browser| log.lock().unwrap().push(browser));
+        let core = spawn(rt.handle(), deps, Box::new(|| {}));
+        assert_eq!(next(&core), Event::SignedOut(None));
+        core.commands.send(Command::SignIn(Browser::Safari)).unwrap();
+        assert_eq!(next(&core), Event::SignedIn);
+        core.commands.send(Command::SignOut).unwrap();
+        assert_eq!(next(&core), Event::SignedOut(None));
+        assert_eq!(*chosen.lock().unwrap(), vec![Some(Browser::Safari), None]);
+        assert_eq!(*read.lock().unwrap(), vec![Browser::Safari]);
     }
 
     fn core_with(reader: impl Fn() -> Result<Session, SessionError> + Send + Sync + 'static) -> (Core, std_mpsc::Receiver<Event>) {
@@ -832,6 +910,31 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_locked_keychain_on_re_read_keeps_the_session() {
+        let (mut core, events) = core_with(|| Err(SessionError::AccessDenied(Browser::Chrome)));
+        let result: Result<(), _> = core.with_session(|_| async { Err(YtmError::SignedOut) }).await;
+        assert_eq!(result, Err(YtmError::SignedOut));
+        assert!(core.session.is_some());
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_rejection_of_an_older_session_keeps_a_new_sign_in() {
+        let (mut core, events) = core_with(|| Ok(fake_session()));
+        core.session = crate::session::Session::new(vec![crate::session::SessionCookie {
+            domain: ".youtube.com".into(),
+            path: "/".into(),
+            secure: true,
+            expires: None,
+            name: "SAPISID".into(),
+            value: "new".into(),
+        }]);
+        core.apply_session(SessionUpdate::Ended(fake_session()));
+        assert!(core.session.is_some());
+        assert!(events.try_recv().is_err());
+    }
+
+    #[tokio::test]
     async fn other_errors_are_not_retried() {
         let (mut core, events) = core_with(|| panic!("must not re-read the session"));
         let result: Result<(), _> = core.with_session(|_| async { Err(YtmError::Http(500, String::new())) }).await;
@@ -841,8 +944,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn denied_keychain_is_reported_at_startup() {
-        let (_rt, core) = start(|| Err(SessionError::AccessDenied));
-        assert_eq!(next(&core), Event::SignedOut(Some(SessionError::AccessDenied.to_string())));
+    fn a_denied_keychain_is_reported_at_startup() {
+        let (_rt, core) = start(|| Err(SessionError::AccessDenied(Browser::Chrome)));
+        assert_eq!(next(&core), Event::SignedOut(Some(SessionError::AccessDenied(Browser::Chrome).to_string())));
     }
 }

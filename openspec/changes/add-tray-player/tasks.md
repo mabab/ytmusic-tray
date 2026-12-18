@@ -23,6 +23,7 @@
 - [x] 3.3 `session::from_chrome() -> Result<Session, SessionError>` via rookie in `spawn_blocking`, with errors `NoYoutubeSession`, `AccessDenied`, `Other`; add an `#[ignore]` live test that asserts a signed-in session is found
 - [x] 3.4 Netscape cookie file writer into `NamedTempFile`; unit-test the format and that file mode is 0600 and the file is gone after drop
 - [x] 3.5 Auto sign-in on start and the "Sign in with Chrome" button with its three error messages (spec account-session); verify manually with Chrome signed in, and by temporarily pointing rookie at an empty profile
+- [x] 3.6 Browser choice (D4): the signed-out screen lists the installed Chrome, Safari, Firefox, Arc, Brave, Edge, Vivaldi and Opera; readers for Chromium (Keychain key per browser), Firefox (`profiles.ini`, `cookies.sqlite`) and Safari (`Cookies.binarycookies`), each unit-tested on synthetic data; the choice is saved, "Choose another browser" in the menu forgets it; the Full Disk Access step works for every browser
 
 ## 4. YouTube Music library (`ytm`)
 
@@ -56,7 +57,7 @@
 - [x] 7.2 Compact player of design D9, pinned with the tabs above the scrolling list: artwork, title/artist, like, prev/play-pause/next, thin seek bar with elapsed/-remaining, volume, dimmed placeholder when idle; verify controls drive the player
 - [ ] 7.3 Infinite scroll for playlist continuations; verify on a playlist longer than one page
 - [x] 7.4 Thumbnails via egui_extras loaders with disk cache in `~/Library/Caches/ytmusic-tray/`; verify thumbnails appear and the cache directory fills
-- [ ] 7.5 Icon shows playback (a still record while playing, SF Symbol `play.circle` otherwise with a drawn fallback; the icon changes only with the state; the playing track's artwork in the lists turns into a spinning record while the panel shows it, still when paused or under "Reduce motion"; tooltip and VoiceOver label with state and track); right click or Control-click plays/pauses, Option-click opens the menu with Play/Pause and Quit; verify on the menu bar
+- [ ] 7.5 Icon shows playback (SF Symbol `pause.circle` while playing, `play.circle` otherwise, with drawn fallbacks; the icon changes only with the state; the playing track's artwork in the lists turns into a spinning record while the panel shows it, still when paused or under "Reduce motion"; tooltip and VoiceOver label with state and track); right click or Control-click opens the menu with Play or Pause and Quit; verify on the menu bar
 - [x] 7.6 Translucent blurred background (NSVisualEffectView under a transparent egui view) and system font, with the solid dark fallback of D9; verify the desktop shows blurred through the panel
 - [x] 7.7 Podcasts tab: the account's podcast lists; opening one lists its episodes, clicking an episode plays it; verify on the owner's New Episodes
 - [x] 7.8 Playlists tab shows recommended shelves after the library (own Loading/Failed+Retry state); a recommended playlist opens and plays; verify on the owner's account

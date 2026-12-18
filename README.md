@@ -32,15 +32,15 @@
 ## Features
 
 - **Menu bar only.** Click the icon, a panel drops down; click away and it hides. The icon shows
-  whether music plays (a record while it does); right-click it to play or pause, Option-click for
-  the menu with Quit. No Dock icon, no window to manage.
+  whether music plays (pause while it does, play otherwise); right-click it for the menu with
+  what the app uses (processor and memory), Play or Pause and Quit. No Dock icon, no window to manage.
 - **Player always in view.** The current track, its controls, the progress and the volume stay at
   the top with the tabs; only the list below scrolls. The playing track spins as a record.
 - **Native and light.** Rust and egui, no Electron and no web engine, so it opens instantly. While
   music plays with the panel closed it uses well under 1% of a CPU core; nothing moves or redraws
   unless you look at it.
-- **No separate login.** It uses the YouTube session of Chrome's default profile, YouTube Premium
-  included.
+- **No separate login.** It uses the YouTube session of the browser you choose: Chrome, Safari,
+  Firefox, Arc, Brave, Edge, Vivaldi or Opera. YouTube Premium included.
 - **Your library.** Playlists, liked songs, podcasts and the mixes from the YouTube Music home page.
 - **Search** for songs and play them right away.
 - **Generated for you.** Three playlists of songs you have not liked yet, similar to the ones you
@@ -59,7 +59,7 @@
 
 ## Install
 
-You need an Apple Silicon Mac with macOS 13 or later, Google Chrome signed in to YouTube, and
+You need an Apple Silicon Mac with macOS 13 or later, one of those browsers signed in to YouTube, and
 [Homebrew](https://brew.sh).
 
 1. Install the two tools the player relies on:
@@ -68,42 +68,49 @@ You need an Apple Silicon Mac with macOS 13 or later, Google Chrome signed in to
    brew install yt-dlp deno
    ```
 
-2. Download `dzyga-<version>-arm64.zip` from the
-   [latest release](https://github.com/mabab/ytmusic-tray/releases/latest), unpack it and move
-   `Дзиґа.app` to Applications.
-3. Open it. macOS warns that it cannot check the developer, because the app is not signed with an
-   Apple certificate: click Done, then System Settings → Privacy & Security → **Open Anyway**.
-4. Click the menu bar icon, then **Sign in with Chrome** (**Увійти через Chrome** in Ukrainian).
-   macOS blocks reading Chrome's data at first: click **Open Settings** (**Відкрити
-   налаштування**) and drag the app's icon from the panel into the Full Disk Access list. Restart
-   the app and sign in again.
-5. When macOS asks whether Дзиґа may use "Chrome Safe Storage" in the Keychain, choose
-   **Always Allow**.
+2. Download `dzyga-<version>-arm64.pkg` from the
+   [latest release](https://github.com/mabab/ytmusic-tray/releases/latest) and open it. macOS
+   warns that it cannot check the developer, because the installer is not signed with an Apple
+   certificate: click Done, then System Settings → Privacy & Security → **Open Anyway**. The
+   installer puts the app into Applications and starts it; a running older copy is quit first.
+3. The app opens its panel by itself and asks which browser you are signed in to YouTube in.
+4. macOS lets no app read another app's data without Full Disk Access, and no app can ask for it
+   with a prompt. Click **Open Settings** (**Відкрити налаштування**) and drag the app's icon from
+   the panel into the Full Disk Access list. The app notices the grant within seconds and goes on.
+5. For Chrome and the other Chromium browsers macOS then asks whether Дзиґа may use the browser's
+   "… Safe Storage" key in the Keychain: choose **Always Allow**. Safari and Firefox need no such
+   step.
 
-The zip also carries the same steps in Ukrainian, `Як встановити.txt`. If songs stop playing one
+**Choose another browser** (**Вибрати інший браузер**) in the right-click menu starts over.
+The installer shows the same steps in Ukrainian. If songs stop playing one
 day, `brew upgrade yt-dlp` usually fixes it.
 
 ## How it works
 
 ```
-Chrome cookies ──► YouTube Music (InnerTube API) ──► your library, mixes, search
+browser cookies ──► YouTube Music (InnerTube API) ──► your library, mixes, search
                                   │
                           yt-dlp stream link ──► ranged download ──► decoder ──► speakers
 ```
 
-- The YouTube session is read from Chrome's cookie database, in the app's own process.
+- The YouTube session is read from the chosen browser's cookie store, in the app's own process:
+  Chromium's encrypted SQLite database, Firefox's `cookies.sqlite`, or Safari's
+  `Cookies.binarycookies`.
 - Lists come from the same InnerTube API the YouTube Music website uses.
 - yt-dlp turns a video id into an audio stream link (Opus or AAC). The app downloads it in ranges
   and decodes it with symphonia and libopus.
 
 ## Privacy and security
 
-- **Only YouTube cookies** are read from Chrome. The "Chrome Safe Storage" password is read
-  in-process through Security.framework, so a Keychain "Always Allow" trusts this app and no shared
-  helper.
+- **Only YouTube cookies** are read from the browser. A Chromium browser's "… Safe Storage"
+  password is read in-process through Security.framework, so a Keychain "Always Allow" trusts this
+  app and no shared helper. The only thing saved is which browser you chose.
 - **The session stays in memory.** yt-dlp gets it through a 0600 file in a private 0700 folder
   under `$TMPDIR`, deleted when yt-dlp exits. Quit stops running yt-dlp processes and deletes the
   files, and the next start deletes what a crash left. Logs and errors never carry cookie values.
+- **Full Disk Access reaches yt-dlp and deno too.** macOS counts the programs the app starts as the
+  app, so those Homebrew tools run with its grant. Anything that can change them as you could use
+  that, so keep Homebrew to tools you trust.
 - **yt-dlp is locked down.** It runs from a path owned by you or root and writable by nobody else,
   with `--ignore-config --no-plugin-dirs` and a cleared environment. Video ids and stream links are
   checked before use.
@@ -131,7 +138,7 @@ cargo run --release   # run from the terminal
 cargo test            # offline tests against sanitized fixtures
 ```
 
-Run from a terminal, the app reads Chrome's data with the terminal's own permission. Useful
+Run from a terminal, the app reads the browser's data with the terminal's own permission. Useful
 switches:
 
 | Variable | Effect |
@@ -139,9 +146,10 @@ switches:
 | `YTMUSIC_TRACE=1` | Prints timings of link preparation, loading and track ends to stderr: counts and durations only, never titles or cookies. |
 | `YTMUSIC_NO_BLUR=1` | Turns off the translucent panel background. |
 | `YTMUSIC_LANG=uk\|en` | Interface language instead of the one set in macOS; for screenshots in either language. |
-| `YTMUSIC_DEMO=<tab>` | Debug builds only: demo mode with invented data, no Chrome and no network. Tabs: `playlists`, `queue`, `likes`, `podcasts`. |
+| `YTMUSIC_DEMO=<tab>` | Debug builds only: demo mode with invented data, no browser data and no network. Tabs: `playlists`, `queue`, `likes`, `podcasts`. |
 
-Tests marked `#[ignore]` talk to YouTube with your Chrome session; run one by name with
+Tests marked `#[ignore]` talk to YouTube with the session of the chosen browser (Chrome if none;
+`YTMUSIC_BROWSER=safari` and the like for `live_browser_has_youtube_session`); run one by name with
 `cargo test <name> -- --ignored`.
 
 ### The app bundle
@@ -150,7 +158,7 @@ Tests marked `#[ignore]` talk to YouTube with your Chrome session; run one by na
 scripts/make-signing-cert.sh  # once per Mac: a local code signing certificate
 scripts/bundle.sh             # target/Дзиґа.app
 scripts/bundle.sh --install   # and copy it to ~/Applications
-scripts/bundle.sh --zip       # and pack target/dzyga-<version>-arm64.zip with the install note
+scripts/bundle.sh --pkg       # and build the installer target/dzyga-<version>-arm64.pkg
 ```
 
 `make-signing-cert.sh` creates a self-signed certificate, "ytmusic-tray local signing". Whoever can

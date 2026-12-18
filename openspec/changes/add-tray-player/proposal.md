@@ -12,13 +12,14 @@ playlists included. The approved design narrative is `docs/design.md`.
 - New native macOS app in Rust that lives only in the menu bar: no Dock icon, no main window.
 - A small panel under the menu bar icon with search, the user's playlists, liked songs, the queue,
   the current track and playback controls.
-- Sign-in by reusing the YouTube session of the user's Chrome; the session stays in memory only.
+- Sign-in by reusing the YouTube session of a browser the user chooses (Chrome and other Chromium
+  browsers, Safari, Firefox); the session stays in memory only.
 - Native audio playback at the best quality the Premium account gets, with links prepared ahead of
   time so a track starts in 1–2 seconds and the next one follows without a loading pause.
 - Radio continuation when the queue runs out.
 - Media keys and macOS Now Playing (Control Center) support.
 - Out of scope for this change: video, lyrics, editing playlists or likes, offline downloads, true
-  gapless playback, Windows/Linux, signing/notarization, multiple Google accounts or Chrome profiles.
+  gapless playback, Windows/Linux, signing/notarization, multiple Google accounts or browser profiles.
 
 ## Capabilities
 
@@ -26,7 +27,7 @@ playlists included. The approved design narrative is `docs/design.md`.
 
 - `menu-bar-shell`: the app's presence on macOS — menu bar icon, panel show/hide, no Dock icon,
   startup checks for required external tools.
-- `account-session`: signing in with the Chrome session, keeping it fresh, and how it is protected.
+- `account-session`: signing in with a chosen browser's session, keeping it fresh, and how it is protected.
 - `music-library`: browsing the user's playlists and liked songs, searching, and radio continuation.
 - `playback`: playing tracks and queues, audio quality, preparing upcoming tracks, recovering from
   expired stream links.
@@ -43,4 +44,5 @@ None — this is a new project.
   `opus` (libopus for decoding Premium audio).
 - Depends on YouTube's unofficial internal API and on yt-dlp; both can break when Google changes the
   site. Using a third-party client is against YouTube's terms; the owner accepts the account risk.
-- Reads Chrome's cookie store and asks macOS Keychain for Chrome's cookie key (one system prompt).
+- Reads the chosen browser's cookie store, which needs Full Disk Access; for a Chromium browser
+  also asks macOS Keychain for its cookie key (one system prompt).

@@ -17,6 +17,7 @@ pub const APP_NAME: &str = "Дзиґа";
 fn main() -> eframe::Result {
     // Cookie files an earlier run left behind (killed, crashed, logged out).
     session::remove_cookie_files();
+    session::forget_pasted();
     // Started from App Translocation and then moved: quit before macOS takes the code away.
     shell::relocation::watch();
     let options = eframe::NativeOptions {
@@ -26,7 +27,10 @@ fn main() -> eframe::Result {
             .with_transparent(true)
             .with_resizable(false)
             .with_taskbar(false)
-            .with_window_level(egui::WindowLevel::AlwaysOnTop),
+            .with_window_level(egui::WindowLevel::AlwaysOnTop)
+            // Keeps the bundle's own icon: otherwise eframe sets egui's, a 4 MB image never seen
+            // since the app has no Dock icon.
+            .with_icon(egui::IconData::default()),
         event_loop_builder: Some(Box::new(|builder| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder.with_activation_policy(ActivationPolicy::Accessory);

@@ -215,9 +215,9 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session and the network; run with --ignored"]
+    #[ignore = "uses the owner's browser session and the network; run with --ignored"]
     async fn live_link_uses_a_preferred_format() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let link = YtDlp.stream_link("dQw4w9WgXcQ", Some(&session)).await.unwrap();
         assert!(["774", "251", "141", "140"].contains(&link.format_id.as_str()), "{}", link.format_id);
     }

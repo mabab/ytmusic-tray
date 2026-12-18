@@ -35,7 +35,7 @@ src/
   ui/                egui panel: tabs, lists, now-playing, states (no I/O)
   shell/             tray icon, context menu, panel positioning, tool check
   core/              Core actor: owns AppState, handles Command, emits Event
-  session/           Chrome cookies → Session; SAPISIDHASH; redaction
+  session/           browser cookies → Session; SAPISIDHASH; redaction
   ytm/               InnerTube client + response parsers (models: Track, Playlist, Page)
   extract/           yt-dlp runner, format choice, link cache, prefetcher
   audio/             streaming buffer, decoder (Opus/AAC), player, queue
@@ -67,25 +67,51 @@ blocking) — rejected.
 - The panel is one borderless, non-resizable viewport (~360×600, always-on-top, rounded corners). Show/hide with
   `ViewportCommand::Visible`; position with `ViewportCommand::OuterPosition` from the click event's
   icon rectangle (convert physical → logical with the screen scale). Hide when
-  `viewport().focused` turns false.
+  `viewport().focused` turns false, and on any mouse click in another app (a global `NSEvent`
+  monitor, which needs no permission for mouse events): focus loss alone misses clicks that move no
+  focus, such as on the desktop when the panel never became key (2026-12-18).
 - Alternative: a native `NSPopover` via objc2 — nicer look but much more unsafe glue; rejected for v1.
 
-### D4. Session from Chrome
+### D4. Session from a chosen browser
 
-- `session::chrome` reads Chrome Default profile cookies in-process: the "Chrome Safe Storage"
-  password through Security.framework (`security-framework`), so the Keychain prompt and an
-  "Always Allow" name this app; PBKDF2-SHA1 (`saltysalt`, 1003 rounds) gives the AES-128-CBC key;
-  the database is opened read-only with `immutable=1`, selecting only the four hosts a browser
-  sends to music.youtube.com; from database version 24 a 32-byte host hash is stripped. Wrap in
-  `spawn_blocking`. Changed on 2026-12-17 from rookie 0.5.6, which fetched the password by running
-  `/usr/bin/security`: an "Always Allow" then trusted that tool, letting any process of the user
-  read the Chrome key without a prompt (security review).
+- The owner chooses the browser on the signed-out screen, which lists the installed ones (found by
+  bundle id through NSWorkspace); the choice is saved in `ytmusic-tray/browser` under Application
+  Support, and nothing else is. Chosen 2026-12-18 over Chrome alone. Each browser keeps cookies its
+  own way:
+  - Chromium (Chrome, Arc, Brave, Edge, Vivaldi, Opera): `session::chromium` reads the Default
+    profile's `Cookies` in-process. The browser's "… Safe Storage" password comes through
+    Security.framework, so the Keychain prompt and an "Always Allow" name this app; PBKDF2-SHA1
+    (`saltysalt`, 1003 rounds) gives the AES-128-CBC key; the database is opened read-only with
+    `immutable=1`, selecting only the four hosts a browser sends to music.youtube.com; from
+    database version 24 a 32-byte host hash is stripped. Paths and Keychain names follow rookie's
+    table. Changed on 2026-12-17 from rookie 0.5.6, which fetched the password by running
+    `/usr/bin/security`: an "Always Allow" then trusted that tool, letting any process of the user
+    read the key without a prompt (security review).
+  - Firefox: `session::firefox` finds the default profile in `profiles.ini` (the `[Install…]`
+    entry, else `Default=1`, else the first; a path leaving Firefox's folder is refused) and reads
+    `moz_cookies` from `cookies.sqlite`, unencrypted, read-only with `immutable=1`. Changes still in
+    the write-ahead log are not seen, so a sign-in made a moment ago may appear only after Firefox
+    closes; copying the database to read it whole was rejected, as it would put every cookie of
+    every site in a temporary file.
+  - Safari: `session::safari` parses `Cookies.binarycookies` in the Safari container, keeping only
+    YouTube's cookies.
+- Every browser's data is guarded by macOS privacy protection, so reading starts by opening the
+  file: a refusal is `PrivacyBlocked`, and the panel runs the Full Disk Access step (D11) before any
+  Keychain prompt. Wrap in `spawn_blocking`.
+- Replaced on 2026-12-18: a sign-in pasted from the developer tools and kept in the app's Keychain
+  item, made to avoid Full Disk Access. The owner found the steps too hard and chose this flow, with
+  the browser of their choice. Version 0.1.2 builds that had kept a pasted sign-in delete its
+  Keychain item at start. Rejected as well: signing in inside the app, which Google blocks in
+  embedded web views; Google OAuth, which gives no music streaming; a browser extension, as more to
+  install.
 - `Session { cookies: Vec<(String, String)> }` with a manual `Debug` that prints only cookie names.
   No `Serialize`. Signed-in iff `SAPISID` (or `__Secure-3PAPISID`) is present.
 - Auth header per request: `SAPISIDHASH {ts}_{hex(sha1("{ts} {SAPISID} https://music.youtube.com"))}`
   plus `Cookie`, `Origin: https://music.youtube.com`, `X-Goog-AuthUser: 0`.
 - Refresh policy (spec: Session refresh on rejection): Core wraps every `ytm` call; on
-  `YtmError::SignedOut` it re-reads cookies once, retries once, otherwise emits `SignedOut`.
+  `YtmError::SignedOut` it re-reads cookies from the chosen browser once, retries once, otherwise
+  emits `SignedOut`. A re-read that fails for another reason than a missing session (Keychain
+  denied, file refused) keeps the session.
 
 ### D5. InnerTube client (`ytm`)
 
@@ -225,9 +251,15 @@ forwards `MediaControlEvent` into the Command channel. Core pushes metadata (tit
 - Debug builds read `YTMUSIC_FORCE_STATE=loading|error|empty` and show that state in every list,
   to check each state's look (task 7.1).
 - General macOS look only: no Apple logos, icons or artwork. Buttons are drawn as simple vector
-  shapes in egui. The one exception, asked for by the owner on 2026-12-17: the paused menu bar icon
-  is the system's SF Symbol `play.circle` through `NSImage`, drawn by macOS and not bundled; while
-  music plays the icon is a drawn record, in keeping with the name and the app icon.
+  shapes in egui. The one exception, asked for by the owner on 2026-12-17: the menu bar icon is the
+  system's SF Symbol through `NSImage`, drawn by macOS and not bundled: `pause.circle` while music
+  plays (changed from a drawn record on 2026-12-18 at the owner's request), `play.circle`
+  otherwise, with drawn fallbacks of the same shapes. A click opens the panel; a right click or
+  Control-click opens the menu (Play or Pause, named after what it will do, and Quit), the
+  standard macOS gesture, so the icon does no playback of its own. The menu's first two lines
+  show what the app uses, measured on the press that opens it (`getrusage` for processor time,
+  averaged since launch so nothing samples in between; `proc_pid_rusage` for the physical
+  footprint, Activity Monitor's Memory column).
 - Cost: the app should use next to nothing while it plays in the background. The menu bar icon is
   therefore still and changes only with the state: macOS redraws every copy of a status item on
   each change, and an 8-frames-a-second icon measured about a tenth of a core on the main thread
@@ -235,6 +267,12 @@ forwards `MediaControlEvent` into the Command channel. Core pushes metadata (tit
   becomes a record (dark disc with grooves, the cover as a round label drawn as one textured fan)
   that turns at 33⅓ rpm, 20 frames a second, only while that row is drawn; it stops where it is
   when paused. With "Reduce motion" on it never turns.
+- Memory (measured 2026-12-18 with `footprint` and `malloc_history`): with the panel open the
+  Metal driver holds 85 MB or more for drawing it (OpenGL measured worse, 114 MB plus 17 MB of
+  surfaces), and macOS gives it back once the panel hides. What stays: the system font is mapped
+  read-only instead of read into memory (7.7 MB), eframe is kept from setting its own 4 MB app
+  icon (the bundle's icon stays), and covers are forgotten each time the panel hides and come back
+  from the disk cache when it reopens.
 - Language (owner, 2026-12-17): Ukrainian when it is the first language macOS gives the app
   (`NSLocale.preferredLanguages`, which follows a per-app language too), English otherwise. Every
   text is a Ukrainian–English pair in the code (`i18n::t`, `trf!`), no resource files; the bundle
@@ -279,28 +317,37 @@ its icon, a spinning record, is drawn by `scripts/make-icon.py`. The bundle id `
 the binary and the data folders keep the old name, so existing grants and data stay valid.
 Found on 2026-12-16: launched from the bundle, macOS privacy protection denies reading Chrome's
 cookie database (TCC `SystemPolicyAppDataDetailed`; from the terminal the terminal's own grant
-applied). The owner grants Full Disk Access to the app once. That protection never prompts (tccd:
-"does not allow prompting") and no app can grant it itself, so the sign-in screen opens the Full
-Disk Access list and shows a tile the owner drags straight into it: an AppKit dragging session with
-the bundle's file URL (`shell::drag`). Meanwhile the panel floats above other windows and does not
-hide on focus loss. An ad-hoc signature ties the grant to the binary's hash, so it had to be given again
-after each rebuild. Since 2026-12-17 `bundle.sh` signs with a self-signed certificate made once per
+applied), and the same holds for the other browsers. The owner grants Full Disk Access to the app
+once. That protection never prompts (tccd: "does not allow prompting") and no app can grant it
+itself, so the access step opens the Full Disk Access list and shows a tile the owner drags straight
+into it: an AppKit dragging session with the bundle's file URL (`shell::drag`). Meanwhile the panel
+floats above other windows and hides neither on focus loss nor on a click elsewhere. After launch
+the panel opens by itself while there is a step for the owner (choose a browser, grant access,
+install a tool); the access step checks every 2 s, with one `open` of a file and no Keychain,
+whether the grant is on, then signs in by itself. The installer's closing page says what the steps
+are. An installer page that waits for the grant was rejected: Installer cannot ask macOS about
+another app's grant, and the Keychain prompt only appears when the app itself reads the key. An ad-hoc signature ties the grants to the binary's hash, so
+they had to be given again after each rebuild. Since 2026-12-17 `bundle.sh` signs with a self-signed certificate made once per
 Mac by `scripts/make-signing-cert.sh`; the
 designated requirement becomes `identifier "local.ytmusic-tray" and certificate leaf = H"…"`, so
 Full Disk Access and the Keychain grant survive rebuilds, and builds handed to others keep their
 grants across updates signed with the same certificate. Rejected: a requirement on the identifier
 alone, which any program claiming the identifier would satisfy; a paid Developer ID, which the
 owner does not need for personal use. Without the certificate `bundle.sh` falls back to ad-hoc.
-Anyone who can sign with that key can mint code the grants trust, Chrome Safe Storage included (it
-decrypts every Chrome cookie), on the owner's Mac and on every Mac that runs a build from it. So the
+Anyone who can sign with that key can mint code the grants trust, a browser's Safe Storage key
+included (it decrypts every cookie of that browser), on the owner's Mac and on every Mac that runs a build from it. So the
 key is non-extractable and lives in its own keychain `ytmusic-tray-signing.keychain-db` with its own
 password and a 60-second auto-lock; `bundle.sh` finds the identity there by exact name and locks the
 keychain after signing. Rejected: keeping it in the login keychain with `codesign` trusted, where
 any program running as the owner could sign silently.
-`scripts/bundle.sh --zip` packs the app with a Ukrainian install note (`scripts/install-note.txt`)
-for other people: arm64 only, the builder's home folder remapped out of the binary, symbols
-stripped; recipients open it once through Privacy & Security → Open Anyway, since there is no
-Developer ID signature or notarization.
+`scripts/bundle.sh --pkg` builds an installer for other people, with a Ukrainian install note
+(`scripts/install-note.txt`) as its text page: arm64 only, macOS 13 or later, the builder's home
+folder remapped out of the binary, symbols stripped. It installs into /Applications, quits a
+running copy first and starts the new one for the logged-in user. Recipients open the installer
+once through Privacy & Security → Open Anyway, since there is no Developer ID signature or
+notarization; the app it installs carries no quarantine flag, so macOS never runs it from an App
+Translocation mount. Rejected: a zip, whose app ran translocated when opened where it was unpacked
+and hung once that mount was removed after the app was moved.
 
 ## Risks / Trade-offs
 
@@ -310,8 +357,8 @@ Developer ID signature or notarization.
 - [Format 774 not offered to this account] → task 1.3 checks live formats first; the format order
   falls through to 251/141/140.
 - [symphonia-adapter-libopus incompatible with symphonia 0.6] → AAC fallback in D7.
-- [Chrome changes cookie encryption] → update `session::chrome` (the scheme is unit-tested);
-  symptom is a sign-in error, not a crash.
+- [A browser changes how it stores cookies] → update that browser's reader (each format is
+  unit-tested); the symptom is a sign-in error, not a crash.
 - [Account flagged for third-party client use] → accepted by the owner; low request volume
   (prefetch concurrency 1, no bulk crawling) keeps the footprint small.
 - [tray-icon + eframe event loop interplay on macOS] → task group 2 builds the shell first, before

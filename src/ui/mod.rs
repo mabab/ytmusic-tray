@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::audio::player::Snapshot;
 use crate::core::{self, Command, CoreHandle, Deps, Event, Generated, ListKey, generated};
-use crate::session::SessionError;
+use crate::session::Browser;
 use crate::shell::{Tray, TrayState, panel, tools};
 use crate::ytm::{Page, Playlist, Shelf, Track};
 
@@ -23,7 +23,10 @@ const MARGIN: f32 = 16.0;
 enum Auth {
     Checking,
     SignedIn,
+    /// The panel asks which browser to take the session from.
     SignedOut(Option<String>),
+    /// The owner grants Full Disk Access so the app can read this browser's data.
+    NeedsAccess(Browser),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,6 +37,9 @@ enum Tab {
     Podcasts,
     Search,
 }
+
+/// How often the Full Disk Access step checks whether the owner has granted it.
+const ACCESS_CHECK_EVERY: Duration = Duration::from_secs(2);
 
 /// System Settings, Privacy & Security, Full Disk Access.
 const FULL_DISK_ACCESS_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
@@ -99,6 +105,12 @@ pub struct PanelApp {
     auth: Auth,
     missing_tools: Vec<&'static str>,
     frames: u64,
+    /// Whether the panel has opened by itself, or no longer needs to, for sign-in after launch.
+    greeted: bool,
+    /// The browsers on this Mac the session can come from, looked up once.
+    browsers: Vec<Browser>,
+    /// When the Full Disk Access step last checked for the grant.
+    access_checked: Instant,
     tab: Tab,
     /// Demo mode: when it started; the panel opens by itself once the startup frames are done.
     demo: Option<Instant>,
@@ -146,11 +158,20 @@ impl PanelApp {
         cc.egui_ctx.add_bytes_loader(Arc::new(thumbs::ThumbLoader::new(runtime.handle().clone())));
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
         style::install_system_font(&cc.egui_ctx);
+        // Covers are not kept while nobody sees them: the panel loads the ones it shows again from
+        // the disk cache when it reopens. Demo covers live only in memory, so the demo keeps them.
+        if crate::demo::requested_tab().is_none() {
+            let ctx = cc.egui_ctx.clone();
+            panel::on_hide(move || ctx.forget_all_images());
+        }
         let mut app = Self {
             core,
             auth: Auth::Checking,
             missing_tools: tools::missing_tools(&tools::subprocess_path()),
             frames: 0,
+            greeted: false,
+            browsers: Browser::ALL.into_iter().filter(|b| b.installed()).collect(),
+            access_checked: Instant::now(),
             tab: Tab::Playlists,
             demo: None,
             shot_requested: false,
@@ -274,10 +295,12 @@ impl PanelApp {
             Event::Pong => {}
             Event::SignedIn => {
                 self.auth = Auth::SignedIn;
+                self.greeted = true;
                 self.load_library();
                 self.load_home();
             }
             Event::SignedOut(reason) => self.auth = Auth::SignedOut(reason),
+            Event::NeedsDiskAccess(browser) => self.auth = Auth::NeedsAccess(browser),
             Event::TrackFailed(message) => self.toast = Some((message, Instant::now())),
             Event::Library(result) => {
                 self.library = Some(match result {
@@ -351,28 +374,89 @@ impl PanelApp {
         }
     }
 
+    /// After launch, opens the panel by itself once when it has a step for the owner (sign in, grant
+    /// access, install a tool), so a fresh install leads straight into the setup.
+    fn greet(&mut self, ctx: &egui::Context) {
+        if self.greeted || (self.missing_tools.is_empty() && !matches!(self.auth, Auth::SignedOut(_) | Auth::NeedsAccess(_))) {
+            return;
+        }
+        if self.frames < 3 {
+            // The startup frames hide the window; come back once they are done.
+            ctx.request_repaint();
+            return;
+        }
+        self.greeted = true;
+        panel::show();
+    }
+
+    /// Goes on with sign-in by itself as soon as the owner has granted Full Disk Access.
+    fn wait_for_access(&mut self, ctx: &egui::Context, browser: Browser) {
+        ctx.request_repaint_after(ACCESS_CHECK_EVERY);
+        if self.access_checked.elapsed() < ACCESS_CHECK_EVERY {
+            return;
+        }
+        self.access_checked = Instant::now();
+        if !crate::session::blocked(browser) {
+            self.sign_in(browser);
+        }
+    }
+
+    fn sign_in(&mut self, browser: Browser) {
+        self.auth = Auth::Checking;
+        self.send(Command::SignIn(browser));
+    }
+
+    /// Asks which browser the owner is signed in to YouTube in.
     fn signed_out_screen(&mut self, ui: &mut egui::Ui, reason: Option<String>) {
+        let t = crate::i18n::t;
         ui.vertical_centered(|ui| {
-            ui.add_space(200.0);
+            ui.add_space(160.0);
             ui.label(egui::RichText::new(crate::APP_NAME).size(20.0).strong().color(style::TEXT));
-            ui.add_space(16.0);
-            if ui.button(crate::i18n::t("Увійти через Chrome", "Sign in with Chrome")).clicked() {
-                self.auth = Auth::Checking;
-                self.send(Command::SignIn);
-            }
-            if let Some(reason) = reason {
-                ui.add_space(8.0);
-                ui.label(egui::RichText::new(&reason).color(style::SECONDARY));
-                if reason == SessionError::PrivacyBlocked.to_string() {
-                    ui.add_space(8.0);
-                    if ui.button(crate::i18n::t("Відкрити налаштування", "Open Settings")).clicked() {
-                        let _ = std::process::Command::new("/usr/bin/open").arg(FULL_DISK_ACCESS_PANE).spawn();
-                    }
-                    if let Some(bundle) = own_bundle() {
-                        ui.add_space(16.0);
-                        drag_tile(ui, &bundle);
-                    }
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(t("У якому браузері ви ввійшли в YouTube?", "Which browser are you signed in to YouTube in?")).color(style::TEXT));
+            ui.add_space(12.0);
+            for browser in self.browsers.clone() {
+                if ui.add_sized([200.0, 28.0], egui::Button::new(browser.name())).clicked() {
+                    self.sign_in(browser);
                 }
+                ui.add_space(4.0);
+            }
+            if self.browsers.is_empty() {
+                ui.label(egui::RichText::new(t("Не знайдено жодного підтримуваного браузера.", "No supported browser found.")).color(style::SECONDARY));
+            }
+            ui.add_space(8.0);
+            ui.add(egui::Label::new(egui::RichText::new(t(
+                "Дзиґа прочитає з нього лише cookies YouTube і не зберігатиме їх на диску.",
+                "The app reads only YouTube's cookies from it and does not keep them on disk.",
+            )).small().color(style::SECONDARY)).wrap());
+            if let Some(reason) = reason {
+                ui.add_space(12.0);
+                ui.add(egui::Label::new(egui::RichText::new(&reason).color(style::TEXT)).wrap());
+            }
+        });
+    }
+
+    /// The Full Disk Access step: the app checks by itself and goes on once it is granted.
+    fn access_screen(&mut self, ui: &mut egui::Ui, browser: Browser) {
+        let t = crate::i18n::t;
+        ui.vertical_centered(|ui| {
+            ui.add_space(120.0);
+            ui.label(egui::RichText::new(crate::APP_NAME).size(20.0).strong().color(style::TEXT));
+            ui.add_space(12.0);
+            let text = crate::session::SessionError::PrivacyBlocked(browser).to_string();
+            ui.add(egui::Label::new(egui::RichText::new(text).color(style::TEXT)).wrap());
+            ui.add_space(12.0);
+            if ui.button(t("Відкрити налаштування", "Open Settings")).clicked() {
+                let _ = std::process::Command::new("/usr/bin/open").arg(FULL_DISK_ACCESS_PANE).spawn();
+            }
+            if let Some(bundle) = own_bundle() {
+                ui.add_space(16.0);
+                drag_tile(ui, &bundle);
+            }
+            ui.add_space(16.0);
+            if ui.small_button(t("Вибрати інший браузер", "Choose another browser")).clicked() {
+                self.auth = Auth::Checking;
+                self.send(Command::SignOut);
             }
         });
     }
@@ -479,8 +563,15 @@ impl eframe::App for PanelApp {
         };
         self.tray.show(state);
         // Keeps the panel above System Settings while the owner drags the app into Full Disk Access.
-        let privacy_blocked = SessionError::PrivacyBlocked.to_string();
-        panel::set_pinned(matches!(&self.auth, Auth::SignedOut(Some(reason)) if *reason == privacy_blocked));
+        let needs_access = match self.auth {
+            Auth::NeedsAccess(browser) => Some(browser),
+            _ => None,
+        };
+        panel::set_pinned(needs_access.is_some());
+        if let Some(browser) = needs_access {
+            self.wait_for_access(ctx, browser);
+        }
+        self.greet(ctx);
         panel::hide_if_focus_lost();
         self.take_demo_shot(ctx);
     }
@@ -500,6 +591,7 @@ impl eframe::App for PanelApp {
                 });
             }
             Auth::SignedOut(reason) => self.signed_out_screen(ui, reason),
+            Auth::NeedsAccess(browser) => self.access_screen(ui, browser),
             Auth::SignedIn => {
                 let snapshot = self.core.playback.lock().unwrap().clone();
                 self.main_screen(ui, &snapshot);
@@ -513,7 +605,7 @@ impl eframe::App for PanelApp {
 }
 
 #[cfg(test)]
-mod tests {
+mod bundle_tests {
     use super::bundle_of;
     use std::path::Path;
 

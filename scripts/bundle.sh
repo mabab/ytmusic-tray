@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds target/Дзиґа.app: a menu-bar-only app (LSUIElement), signed locally (design D12).
-# Usage: scripts/bundle.sh [--install | --zip]
+# Usage: scripts/bundle.sh [--install | --pkg]
 #   --install  also copies it to ~/Applications
-#   --zip      also packs target/dzyga-<version>-arm64.zip with an install note, to hand to others
+#   --pkg      also builds the installer target/dzyga-<version>-arm64.pkg, to hand to others
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -98,16 +98,77 @@ else
     codesign --force --options runtime --sign - "$app"
 fi
 
-if [[ "${1:-}" == "--zip" ]]; then
-    zip="target/dzyga-${version}-arm64.zip"
+if [[ "${1:-}" == "--pkg" ]]; then
+    # An installer rather than a zip: the installer puts the app straight into /Applications without
+    # the quarantine flag, so macOS never runs it from an App Translocation mount, and only the
+    # installer itself has to be let through Privacy & Security once.
+    pkg="target/dzyga-${version}-arm64.pkg"
     stage="$(mktemp -d)"
     trap 'rm -rf "$stage"' EXIT
-    mkdir "$stage/$name"
-    cp -R "$app" "$stage/$name/"
-    cp scripts/install-note.txt "$stage/$name/Як встановити.txt"
-    rm -f "$zip"
-    ditto -c -k --norsrc --noextattr --keepParent "$stage/$name" "$zip"
-    echo "Packed: $root/$zip"
+    mkdir -p "$stage/root" "$stage/scripts" "$stage/resources" "$stage/packages"
+    cp -R "$app" "$stage/root/"
+    # Not relocatable: otherwise Installer updates whatever copy with this identifier it finds,
+    # wherever it lies (Downloads, a translocated path), instead of the one in /Applications.
+    pkgbuild --analyze --root "$stage/root" "$stage/components.plist" >/dev/null
+    plutil -replace 0.BundleIsRelocatable -bool NO "$stage/components.plist"
+    cat > "$stage/scripts/preinstall" <<'SH'
+#!/bin/sh
+# A running copy is quit, so the new one is what runs afterwards.
+/usr/bin/pkill -x ytmusic-tray
+exit 0
+SH
+    cat > "$stage/scripts/postinstall" <<SH
+#!/bin/sh
+# Starts the new copy for the person sitting at the Mac, not as root.
+user="\$(/usr/bin/stat -f %Su /dev/console)"
+if [ -n "\$user" ] && [ "\$user" != "root" ]; then
+    /bin/launchctl asuser "\$(/usr/bin/id -u "\$user")" /usr/bin/sudo -u "\$user" /usr/bin/open "\$2/${name}.app"
+fi
+exit 0
+SH
+    chmod 755 "$stage/scripts/preinstall" "$stage/scripts/postinstall"
+    pkgbuild --root "$stage/root" --component-plist "$stage/components.plist" \
+        --identifier local.ytmusic-tray --version "$version" --install-location /Applications \
+        --scripts "$stage/scripts" "$stage/packages/ytmusic-tray.pkg" >/dev/null
+    # Installer reads a plain text page in the system encoding, so the pages go in as UTF-8 HTML:
+    # the install note before installing, what comes next after it.
+    as_html() {
+        printf '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
+        printf '<body style="font: 13px -apple-system; white-space: pre-wrap">'
+        sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' "$1"
+        printf '</body></html>\n'
+    }
+    as_html scripts/install-note.txt > "$stage/resources/readme.html"
+    as_html scripts/install-done.txt > "$stage/resources/conclusion.html"
+    cat > "$stage/distribution.xml" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>${name}</title>
+    <readme file="readme.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="13.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="local.ytmusic-tray"/>
+    </choices-outline>
+    <choice id="local.ytmusic-tray" visible="false">
+        <pkg-ref id="local.ytmusic-tray"/>
+    </choice>
+    <pkg-ref id="local.ytmusic-tray" version="${version}" onConclusion="none">ytmusic-tray.pkg</pkg-ref>
+</installer-gui-script>
+XML
+    rm -f "$pkg"
+    productbuild --distribution "$stage/distribution.xml" --resources "$stage/resources" \
+        --package-path "$stage/packages" "$pkg" >/dev/null
+    echo "Packed: $root/$pkg"
+    # The package has no Developer ID signature: send this checksum by another channel, so the
+    # recipient can check the file with `shasum -a 256` before opening it.
+    shasum -a 256 "$pkg"
 elif [[ "${1:-}" == "--install" ]]; then
     mkdir -p "$HOME/Applications"
     rm -rf "$HOME/Applications/$name.app"

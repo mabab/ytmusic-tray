@@ -153,9 +153,9 @@ mod tests {
     /// Where the owner's playlists are: counts per library page and the number of channels on the
     /// account. Prints counts and id kinds only, no titles.
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; prints counts only"]
+    #[ignore = "uses the owner's browser session; prints counts only"]
     async fn live_diagnose_library_sources() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         for browse in ["FEmusic_liked_playlists", "FEmusic_library_landing", "FEmusic_library_privately_owned_landing", "FEmusic_library_corpus_artists"] {
             match client.post("browse", json!({"browseId": browse}), &session).await {
@@ -208,11 +208,11 @@ mod tests {
     /// Shelves of the home page: item counts and id kinds per shelf; a shelf title is printed only
     /// when it is one of YouTube's own generic headings.
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; prints counts and generic headings only"]
+    #[ignore = "uses the owner's browser session; prints counts and generic headings only"]
     async fn live_diagnose_home() {
         const GENERIC: [&str; 10] = ["Mixed for you", "Quick picks", "Listen again", "Recommended albums", "Recommended playlists",
             "Your mixes", "Recommended music videos", "From the community", "Long listening", "New releases"];
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         let mut body = json!({"browseId": "FEmusic_home"});
         let mut first_mix: Option<String> = None;
@@ -274,7 +274,7 @@ mod tests {
     /// Where like status appears: per list kind, how many items carry a `likeStatus` and with
     /// which values, and the JSON path keys above the first one. Counts and key names only.
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; prints counts and key names only"]
+    #[ignore = "uses the owner's browser session; prints counts and key names only"]
     async fn live_diagnose_like_status() {
         fn paths(node: &Value, trail: &mut Vec<String>, out: &mut Vec<String>) {
             match node {
@@ -292,7 +292,7 @@ mod tests {
                 _ => {}
             }
         }
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         let home = client.home_shelves(&session).await.unwrap();
         let mix = home.iter().flat_map(|s| &s.playlists).find(|p| p.id.starts_with("VLRDTMAK")).map(|p| p.id.clone()).unwrap();
@@ -312,9 +312,9 @@ mod tests {
 
     /// Track counts the panel would get for Likes and each library playlist. Counts only.
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; prints counts only"]
+    #[ignore = "uses the owner's browser session; prints counts only"]
     async fn live_diagnose_track_lists() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         let mut ids = vec![LIKED_SONGS.to_string()];
         ids.extend(client.library_playlists(&session).await.unwrap().into_iter().map(|p| p.id));
@@ -345,9 +345,9 @@ mod tests {
 
     /// Prints which cookies are sent (names, domains, lengths: no values) and what YouTube answers.
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; prints diagnostics without secrets"]
+    #[ignore = "uses the owner's browser session; prints diagnostics without secrets"]
     async fn live_diagnose_library_request() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         for line in session.describe() {
             println!("cookie: {line}");
         }
@@ -356,9 +356,9 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session and the network; run with --ignored"]
+    #[ignore = "uses the owner's browser session and the network; run with --ignored"]
     async fn live_library_has_playlists() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         let playlists = client.library_playlists(&session).await.unwrap();
         assert!(!playlists.is_empty(), "expected at least one playlist in the library");
@@ -369,9 +369,9 @@ mod tests {
     /// Records the owner's library and liked songs as sanitized fixtures (titles and names replaced).
     /// Writes sanitized copies of the first four home pages as `home_0.json` … `home_3.json`.
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; writes sanitized fixtures"]
+    #[ignore = "uses the owner's browser session; writes sanitized fixtures"]
     async fn capture_home_fixtures() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         let root = env!("CARGO_MANIFEST_DIR");
         let raw_dir = tempfile::tempdir().unwrap();
@@ -396,9 +396,9 @@ mod tests {
 
     /// Writes sanitized copies of the podcast lists ("New Episodes", "Episodes for later").
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; writes sanitized fixtures"]
+    #[ignore = "uses the owner's browser session; writes sanitized fixtures"]
     async fn capture_podcast_fixtures() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         let root = env!("CARGO_MANIFEST_DIR");
         let raw_dir = tempfile::tempdir().unwrap();
@@ -422,9 +422,9 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "uses the owner's Chrome session; writes tests/fixtures/library_playlists.json and liked_songs.json"]
+    #[ignore = "uses the owner's browser session; writes tests/fixtures/library_playlists.json and liked_songs.json"]
     async fn capture_private_fixtures() {
-        let session = tokio::task::spawn_blocking(crate::session::from_chrome).await.unwrap().unwrap();
+        let session = tokio::task::spawn_blocking(crate::session::live_session).await.unwrap().unwrap();
         let client = Client::new();
         let root = env!("CARGO_MANIFEST_DIR");
         let raw_dir = tempfile::tempdir().unwrap();

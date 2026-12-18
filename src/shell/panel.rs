@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
+    NSEventMask,
     NSApplication, NSAutoresizingMaskOptions, NSStatusItem, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
     NSFloatingWindowLevel, NSNormalWindowLevel, NSVisualEffectState, NSVisualEffectView, NSWindow,
     NSWindowCollectionBehavior, NSWindowOrderingMode, NSWorkspace,
@@ -24,6 +25,10 @@ thread_local! {
     static ANCHOR: RefCell<Option<Retained<NSStatusItem>>> = const { RefCell::new(None) };
     static BECAME_KEY: Cell<bool> = const { Cell::new(false) };
     static PINNED: Cell<bool> = const { Cell::new(false) };
+    /// The click monitor, kept for the app's lifetime.
+    static CLICK_MONITOR: RefCell<Option<Retained<objc2::runtime::AnyObject>>> = const { RefCell::new(None) };
+    /// Runs each time the panel goes from shown to hidden.
+    static ON_HIDE: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
 /// Takes over the eframe window. It stays fully transparent until the first `show`, because eframe
@@ -41,7 +46,23 @@ pub fn install(handle: &impl HasWindowHandle, anchor: Option<Retained<NSStatusIt
     window.setCollectionBehavior(NSWindowCollectionBehavior::MoveToActiveSpace);
     WINDOW.with(|w| *w.borrow_mut() = Some(window));
     ANCHOR.with(|a| *a.borrow_mut() = anchor);
+    hide_on_click_elsewhere();
     Ok(())
+}
+
+/// A click anywhere outside the app (another window, the desktop, the Dock, another menu bar item)
+/// hides the panel, as a menu would; focus loss alone misses the clicks that move no focus. A
+/// global monitor sees only other apps' events, so clicks in the panel and on its own icon are left
+/// to them, and watching mouse clicks needs no permission.
+fn hide_on_click_elsewhere() {
+    let handler = block2::RcBlock::new(|_event: std::ptr::NonNull<objc2_app_kit::NSEvent>| {
+        if !PINNED.with(|p| p.get()) && is_shown() {
+            hide();
+        }
+    });
+    let mask = NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
+    let monitor = objc2_app_kit::NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &handler);
+    CLICK_MONITOR.with(|m| *m.borrow_mut() = monitor);
 }
 
 /// Puts a blurred, translucent material behind the egui drawing (design D9) and rounds the panel's
@@ -122,18 +143,31 @@ pub fn show() {
 }
 
 pub fn hide() {
+    let was_shown = is_shown();
     with_window(|window, _| {
         window.orderOut(None);
         window.setAlphaValue(1.0);
     });
+    if was_shown {
+        ON_HIDE.with(|f| {
+            if let Some(f) = f.borrow().as_ref() {
+                f();
+            }
+        });
+    }
+}
+
+/// Sets what runs each time the panel hides.
+pub fn on_hide(f: impl Fn() + 'static) {
+    ON_HIDE.with(|slot| *slot.borrow_mut() = Some(Box::new(f)));
 }
 
 pub fn toggle() {
     if is_shown() { hide() } else { show() }
 }
 
-/// While pinned the panel floats above other apps and stays open when it loses focus, so the owner
-/// can drag from it into System Settings.
+/// While pinned the panel floats above other apps and stays open when it loses focus or the owner
+/// clicks elsewhere, so they can drag from it into System Settings.
 pub fn set_pinned(pinned: bool) {
     if PINNED.with(|p| p.replace(pinned)) == pinned {
         return;

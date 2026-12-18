@@ -3,12 +3,20 @@
 
 use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
-/// Creates `dir` and missing parents with mode 0700, and tightens an existing `dir` to 0700.
+/// Creates `dir` and missing parents with mode 0700, and tightens an existing `dir` to 0700. The
+/// app holds Full Disk Access, so `dir` must be a real folder of this user, not a link another
+/// program planted to point it somewhere protected.
 pub fn create_dir(dir: &Path) -> std::io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let meta = std::fs::symlink_metadata(dir)?;
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    if !meta.is_dir() || meta.uid() != uid {
+        return Err(std::io::Error::other("not a private folder of this user"));
+    }
     std::fs::set_permissions(dir, Permissions::from_mode(0o700))
 }
 
@@ -16,7 +24,8 @@ fn open(path: &Path, options: &mut OpenOptions) -> std::io::Result<File> {
     if let Some(dir) = path.parent() {
         create_dir(dir)?;
     }
-    let file = options.mode(0o600).open(path)?;
+    // A link in place of the file is refused rather than followed.
+    let file = options.mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path)?;
     file.set_permissions(Permissions::from_mode(0o600))?;
     Ok(file)
 }
@@ -47,5 +56,21 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         writeln!(append(&path).unwrap(), "more").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"newmore\n");
+    }
+
+    #[test]
+    fn links_in_place_of_a_file_or_folder_are_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("protected");
+        std::fs::write(&target, b"keep").unwrap();
+        let file = root.path().join("choice");
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+        assert!(write(&file, b"chrome").is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"keep");
+        let folder = root.path().join("folder");
+        std::fs::create_dir(root.path().join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("elsewhere"), &folder).unwrap();
+        assert!(write(&folder.join("x"), b"x").is_err());
+        assert!(!root.path().join("elsewhere/x").exists());
     }
 }

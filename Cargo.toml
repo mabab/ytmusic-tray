@@ -1,6 +1,6 @@
 [package]
 name = "ytmusic-tray"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 
@@ -13,7 +13,8 @@ egui_extras = { version = "0.38", default-features = false, features = ["image"]
 image = { version = "0.25", default-features = false, features = ["jpeg", "webp", "png"] }
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSWindow", "NSResponder", "NSView", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSRunningApplication", "NSScreen", "NSGraphics", "NSVisualEffectView", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSPasteboard", "NSWorkspace", "NSAccessibility", "NSAccessibilityProtocols", "NSFontDescriptor"] }
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["block2", "NSApplication", "NSWindow", "NSResponder", "NSView", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSRunningApplication", "NSScreen", "NSGraphics", "NSVisualEffectView", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSPasteboard", "NSWorkspace", "NSAccessibility", "NSAccessibilityProtocols", "NSFontDescriptor"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSGeometry", "NSLocale", "NSProcessInfo", "NSString", "NSURL"] }
 pbkdf2 = "0.12"
 raw-window-handle = "0.6"
@@ -23,7 +24,7 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 security-framework = "3"
 serde_json = "1"
 sha1 = "0.11"
-# pbkdf2 0.12 needs the digest 0.10 generation of sha1 for Chrome's cookie key.
+# pbkdf2 0.12 needs the digest 0.10 generation of sha1 for Chromium's cookie key.
 sha1_v10 = { package = "sha1", version = "0.10" }
 souvlaki = "0.9.3"
 symphonia = { version = "0.6", default-features = false, features = ["mkv", "isomp4", "aac"] }

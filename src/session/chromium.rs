@@ -1,7 +1,8 @@
-//! Reads the YouTube cookies of Chrome's Default profile in this process. The "Chrome Safe Storage"
-//! password comes from the Keychain through Security.framework, so the Keychain prompt and an
-//! "Always Allow" name this app; no helper such as `/usr/bin/security` is ever trusted with it.
-//! The database is opened read-only and in place; only YouTube rows are selected.
+//! Reads the YouTube cookies of a Chromium browser's Default profile (Chrome, Arc, Brave, Edge,
+//! Vivaldi, Opera) in this process. The browser's "… Safe Storage" password comes from the Keychain
+//! through Security.framework, so the Keychain prompt and an "Always Allow" name this app; no
+//! helper such as `/usr/bin/security` is ever trusted with it. The database is opened read-only
+//! and in place; only YouTube rows are selected.
 
 use std::path::{Path, PathBuf};
 
@@ -9,10 +10,9 @@ use aes::cipher::block_padding::Pkcs7;
 use aes::cipher::{BlockDecryptMut, KeyIvInit};
 use rusqlite::{Connection, OpenFlags};
 
-use super::{SENT_TO_MUSIC, SessionCookie, SessionError, classify};
+use super::browser::{Browser, application_support, first_present, refused};
+use super::{SENT_TO_MUSIC, SessionCookie, SessionError};
 
-const SERVICE: &str = "Chrome Safe Storage";
-const ACCOUNT: &str = "Chrome";
 const SALT: &[u8] = b"saltysalt";
 const ITERATIONS: u32 = 1003;
 /// Seconds from 1601-01-01 (Chrome's epoch) to 1970-01-01.
@@ -26,21 +26,31 @@ const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 
-pub fn read() -> Result<Vec<SessionCookie>, SessionError> {
-    let password = security_framework::passwords::get_generic_password(SERVICE, ACCOUNT).map_err(|e| match e.code() {
-        ERR_SEC_USER_CANCELED | ERR_SEC_AUTH_FAILED => SessionError::AccessDenied,
-        ERR_SEC_ITEM_NOT_FOUND => SessionError::Other(crate::i18n::t("у Зв'язці ключів немає ключа Chrome; відкрийте Chrome хоча б раз", "Chrome's key is not in the Keychain; open Chrome at least once").into()),
-        _ => classify(e),
-    })?;
-    let key = derive_key(&password);
-    let path = cookie_db().ok_or_else(|| SessionError::Other(crate::i18n::t("не знайдено домашню папку", "home folder not found").into()))?;
-    let connection = open_read_only(&path).map_err(classify)?;
-    read_rows(&connection, &key).map_err(classify)
+/// The cookie database among the browser's candidate profile folders.
+pub(super) fn cookie_path(dirs: &[&str]) -> Option<PathBuf> {
+    let root = application_support()?;
+    first_present(dirs.iter().map(|dir| root.join(dir).join("Cookies")).collect())
 }
 
-fn cookie_db() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support/Google/Chrome/Default/Cookies"))
+/// Checks disk access before asking the Keychain, so the owner meets one step at a time.
+pub(super) fn read(browser: Browser, dirs: &[&str], service: &str, account: &str) -> Result<Vec<SessionCookie>, SessionError> {
+    let other = |text: String| SessionError::Other(browser, text);
+    let name = browser.name();
+    let path = cookie_path(dirs).ok_or_else(|| other(crate::i18n::t("не знайдено домашню папку", "home folder not found").into()))?;
+    if refused(&path) {
+        return Err(SessionError::PrivacyBlocked(browser));
+    }
+    if !path.exists() {
+        return Err(other(crate::i18n::trf!("немає cookies; відкрийте {name} і увійдіть у YouTube", "no cookies; open {name} and sign in to YouTube")));
+    }
+    let password = security_framework::passwords::get_generic_password(service, account).map_err(|e| match e.code() {
+        ERR_SEC_USER_CANCELED | ERR_SEC_AUTH_FAILED => SessionError::AccessDenied(browser),
+        ERR_SEC_ITEM_NOT_FOUND => other(crate::i18n::trf!("у Зв'язці ключів немає ключа {name}; відкрийте {name} хоча б раз", "{name}'s key is not in the Keychain; open {name} at least once")),
+        _ => other(e.to_string()),
+    })?;
+    let key = derive_key(&password);
+    let connection = open_read_only(&path).map_err(|e| other(e.to_string()))?;
+    read_rows(&connection, &key).map_err(|e| other(e.to_string()))
 }
 
 fn derive_key(password: &[u8]) -> [u8; 16] {
@@ -49,10 +59,15 @@ fn derive_key(password: &[u8]) -> [u8; 16] {
     key
 }
 
-/// `immutable=1` reads the file as it is without taking Chrome's lock or writing a journal.
-fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+/// `immutable=1` reads the file as it is without taking the browser's lock or writing a journal.
+/// The file is another program's, so its schema is not trusted to run anything.
+pub(super) fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     let uri = format!("file:{}?mode=ro&immutable=1", uri_escape(&path.to_string_lossy()));
-    Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)
+    let connection = Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)?;
+    connection.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    connection.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    connection.pragma_update(None, "cell_size_check", true)?;
+    Ok(connection)
 }
 
 fn uri_escape(path: &str) -> String {
@@ -73,10 +88,15 @@ fn read_rows(connection: &Connection, key: &[u8; 16]) -> rusqlite::Result<Vec<Se
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    let mut statement = connection.prepare(
+    // Partitioned cookies, set while YouTube was embedded in another site, are not the profile's
+    // own session. Older databases have no partition column.
+    let partitioned: bool = connection
+        .query_row("SELECT COUNT(*) > 0 FROM pragma_table_info('cookies') WHERE name = 'top_frame_site_key'", [], |row| row.get(0))?;
+    let own = if partitioned { " AND top_frame_site_key = ''" } else { "" };
+    let mut statement = connection.prepare(&format!(
         "SELECT host_key, path, is_secure, expires_utc, name, value, CAST(encrypted_value AS BLOB) \
-         FROM cookies WHERE host_key IN (?1, ?2, ?3, ?4)",
-    )?;
+         FROM cookies WHERE host_key IN (?1, ?2, ?3, ?4){own}"
+    ))?;
     let rows = statement.query_map(SENT_TO_MUSIC, |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -157,6 +177,24 @@ mod tests {
         assert_eq!(cookies.len(), 1);
         assert_eq!((cookies[0].name.as_str(), cookies[0].value.as_str()), ("SAPISID", "secret"));
         assert_eq!(cookies[0].expires, Some(13_400_000_000 - CHROME_EPOCH_OFFSET));
+    }
+
+    #[test]
+    fn partitioned_cookies_are_left_out() {
+        let key = derive_key(b"password");
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('version', '23');
+                 CREATE TABLE cookies (host_key TEXT, top_frame_site_key TEXT, path TEXT, is_secure INTEGER,
+                   expires_utc INTEGER, name TEXT, value TEXT, encrypted_value BLOB);",
+            )
+            .unwrap();
+        let insert = "INSERT INTO cookies VALUES ('.youtube.com', ?1, '/', 1, 0, 'SAPISID', '', ?2)";
+        connection.execute(insert, rusqlite::params!["", encrypt(b"own", &key)]).unwrap();
+        connection.execute(insert, rusqlite::params!["https://example.com", encrypt(b"embedded", &key)]).unwrap();
+        let values: Vec<String> = read_rows(&connection, &key).unwrap().into_iter().map(|c| c.value).collect();
+        assert_eq!(values, vec!["own"]);
     }
 
     #[test]
