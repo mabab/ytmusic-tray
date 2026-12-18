@@ -113,8 +113,12 @@ if [[ "${1:-}" == "--pkg" ]]; then
     plutil -replace 0.BundleIsRelocatable -bool NO "$stage/components.plist"
     cat > "$stage/scripts/preinstall" <<'SH'
 #!/bin/sh
-# A running copy is quit, so the new one is what runs afterwards.
-/usr/bin/pkill -x ytmusic-tray
+# The logged-in person's running copy is quit, so the new one is what runs afterwards. Other
+# people's copies keep running the old build until they restart it.
+user="$(/usr/bin/stat -f %Su /dev/console)"
+if [ -n "$user" ] && [ "$user" != "root" ]; then
+    /usr/bin/pkill -u "$user" -x ytmusic-tray
+fi
 exit 0
 SH
     cat > "$stage/scripts/postinstall" <<SH

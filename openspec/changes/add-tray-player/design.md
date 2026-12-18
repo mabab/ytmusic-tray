@@ -347,7 +347,13 @@ running copy first and starts the new one for the logged-in user. Recipients ope
 once through Privacy & Security → Open Anyway, since there is no Developer ID signature or
 notarization; the app it installs carries no quarantine flag, so macOS never runs it from an App
 Translocation mount. Rejected: a zip, whose app ran translocated when opened where it was unpacked
-and hung once that mount was removed after the app was moved.
+and hung once that mount was removed after the app was moved. Accepted on 2026-12-18: the installer
+is unsigned and its scripts run as root (preinstall quits the logged-in person's copy, postinstall
+starts the new one as that person), so whoever could replace the release asset would get root on
+the Macs that install it, not only the person's files. The check is the SHA-256 that `bundle.sh`
+prints and the release notes carry, which the README asks recipients to compare before opening;
+a Developer ID Installer signature with notarization would close it and is rejected for the same
+reason as a Developer ID for the app.
 
 ## Risks / Trade-offs
 

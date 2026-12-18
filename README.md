@@ -69,7 +69,9 @@ You need an Apple Silicon Mac with macOS 13 or later, one of those browsers sign
    ```
 
 2. Download `dzyga-<version>-arm64.pkg` from the
-   [latest release](https://github.com/mabab/ytmusic-tray/releases/latest) and open it. macOS
+   [latest release](https://github.com/mabab/ytmusic-tray/releases/latest). Before opening it,
+   check that `shasum -a 256 ~/Downloads/dzyga-*.pkg` prints the SHA-256 given in the release
+   notes: the installer runs its scripts as an administrator. Then open it. macOS
    warns that it cannot check the developer, because the installer is not signed with an Apple
    certificate: click Done, then System Settings → Privacy & Security → **Open Anyway**. The
    installer puts the app into Applications and starts it; a running older copy is quit first.
@@ -109,7 +111,9 @@ browser cookies ──► YouTube Music (InnerTube API) ──► your library, 
   under `$TMPDIR`, deleted when yt-dlp exits. Quit stops running yt-dlp processes and deletes the
   files, and the next start deletes what a crash left. Logs and errors never carry cookie values.
 - **Full Disk Access stays with the app.** yt-dlp is started as a process macOS holds responsible
-  for itself, so neither it nor the deno it runs gets the app's grant.
+  for itself, so neither it nor the deno it runs gets the app's grant. This relies on a macOS
+  function outside the public SDK; should a future macOS drop it, yt-dlp starts as before and
+  shares the grant.
 - **yt-dlp is locked down.** It runs from a path owned by you or root and writable by nobody else,
   with `--ignore-config --no-plugin-dirs` and a cleared environment. Video ids and stream links are
   checked before use.
