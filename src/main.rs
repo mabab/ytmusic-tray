@@ -9,6 +9,7 @@ mod session;
 mod shell;
 mod trace;
 mod ui;
+mod update;
 mod ytm;
 
 /// The name people see: menu bar tooltip, sign-in screen, Finder, Keychain prompts.

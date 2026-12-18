@@ -84,6 +84,16 @@ You need an Apple Silicon Mac with macOS 13 or later, one of those browsers sign
    step.
 
 **Choose another browser** (**Вибрати інший браузер**) in the right-click menu starts over.
+
+**Updates.** Once a day the app looks for a newer release on GitHub. When there is one, the menu bar icon
+turns into an arrow up, the panel names the new and the installed version with **Завантажити** /
+**Download** (or **Не зараз** / **Not now** until the next launch), and the right-click menu, whose
+first line always shows the installed version, gets **Download version X.Y.Z**. Nothing installs
+without that click. The app takes the
+new version only if it was signed with the same certificate as the one running, so neither GitHub
+nor the network can slip in another program; then it swaps itself in place and restarts, without a
+password. A copy installed by a package older than 0.1.4 belongs to root: Download opens the release
+page instead, and installing that package once hands the app to you.
 The installer shows the same steps in Ukrainian. If songs stop playing one
 day, `brew upgrade yt-dlp` usually fixes it.
 
@@ -117,6 +127,9 @@ browser cookies ──► YouTube Music (InnerTube API) ──► your library, 
 - **yt-dlp is locked down.** It runs from a path owned by you or root and writable by nobody else,
   with `--ignore-config --no-plugin-dirs` and a cleared environment. Video ids and stream links are
   checked before use.
+- **One request a day to GitHub** asks for the latest release; it carries your IP address and the
+  app's name and version, nothing else. An update is installed only after you click Download and only
+  if the same certificate signed it.
 - **Hardened runtime.** Nothing can be injected into the process that holds Full Disk Access.
   Files the app writes are readable by you only.
 - **What stays on disk:** the likes journal and the generated playlists in

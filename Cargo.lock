@@ -6083,11 +6083,12 @@ dependencies = [
 
 [[package]]
 name = "ytmusic-tray"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "aes",
  "block2 0.6.2",
  "cbc",
+ "core-foundation 0.10.1",
  "eframe",
  "egui",
  "egui_extras",

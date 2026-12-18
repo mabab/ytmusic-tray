@@ -14,6 +14,7 @@ use crate::audio::player::Snapshot;
 use crate::core::{self, Command, CoreHandle, Deps, Event, Generated, ListKey, generated};
 use crate::session::Browser;
 use crate::shell::{Tray, TrayState, panel, tools};
+use crate::update::{self, Updater};
 use crate::ytm::{Page, Playlist, Shelf, Track};
 
 const TOAST_FOR: Duration = Duration::from_secs(5);
@@ -137,6 +138,7 @@ pub struct PanelApp {
     volume: Option<f32>,
     translucent: bool,
     tray: Tray,
+    updater: Updater,
     _runtime: tokio::runtime::Runtime,
 }
 
@@ -150,7 +152,9 @@ impl PanelApp {
             deps = crate::demo::deps(deps);
         }
         let core = core::spawn(runtime.handle(), deps, Box::new(move || ctx.request_repaint()));
-        let tray = Tray::create(cc.egui_ctx.clone(), core.commands.clone())?;
+        let update_ctx = cc.egui_ctx.clone();
+        let updater = Updater::start(runtime.handle(), move || update_ctx.request_repaint());
+        let tray = Tray::create(cc.egui_ctx.clone(), core.commands.clone(), updater.clone())?;
         crate::media_keys::start(core.commands.clone(), core.playback.clone());
         panel::install(cc, tray.status_item())?;
         let translucent = !panel::prefers_solid_background() && panel::install_blur();
@@ -191,6 +195,7 @@ impl PanelApp {
             volume: None,
             translucent,
             tray,
+            updater,
             _runtime: runtime,
         };
         if let Some(tab) = demo {
@@ -513,6 +518,56 @@ impl PanelApp {
         }
     }
 
+    /// A line above everything else while an update is offered, being installed, or failed.
+    fn update_line(&mut self, ui: &mut egui::Ui) {
+        let t = crate::i18n::t;
+        let state = self.updater.state();
+        if state == update::State::Idle {
+            return;
+        }
+        let margin = MARGIN as i8;
+        egui::Frame::NONE.fill(egui::Color32::from_white_alpha(10)).inner_margin(egui::Margin::symmetric(margin, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            match &state {
+                update::State::Available(release) => {
+                    ui.label(crate::i18n::trf!(
+                        "Доступна версія {}, у вас {}",
+                        "Version {} is available, you have {}",
+                        release.version,
+                        update::Version::current()
+                    ));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(t("Завантажити", "Download")).clicked() {
+                            self.updater.install();
+                        }
+                        if ui.small_button(t("Не зараз", "Not now")).clicked() {
+                            self.updater.dismiss();
+                        }
+                    });
+                }
+                update::State::Installing(release) => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(crate::i18n::trf!("Оновлюю до {}…", "Updating to {}…", release.version));
+                    });
+                }
+                update::State::Failed(release, reason) => {
+                    ui.label(crate::i18n::trf!("Не вдалося оновити до {}: {reason}", "Could not update to {}: {reason}", release.version));
+                    ui.horizontal(|ui| {
+                        if ui.button(t("Ще раз", "Try again")).clicked() {
+                            self.updater.install();
+                        }
+                        if ui.small_button(t("Не зараз", "Not now")).clicked() {
+                            self.updater.dismiss();
+                        }
+                    });
+                }
+                update::State::Idle => {}
+            }
+        });
+    }
+
     fn toast(&mut self, ui: &mut egui::Ui) {
         let Some((message, since)) = &self.toast else { return };
         if since.elapsed() > TOAST_FOR {
@@ -562,6 +617,11 @@ impl eframe::App for PanelApp {
             TrayState { playing: playback.playing, track: playback.current.as_ref().map(|t| (t.title.clone(), t.artists.clone())) }
         };
         self.tray.show(state);
+        let offered = match self.updater.state() {
+            update::State::Available(release) | update::State::Failed(release, _) => Some(release.version),
+            update::State::Idle | update::State::Installing(_) => None,
+        };
+        self.tray.show_update(offered);
         // Keeps the panel above System Settings while the owner drags the app into Full Disk Access.
         let needs_access = match self.auth {
             Auth::NeedsAccess(browser) => Some(browser),
@@ -579,6 +639,7 @@ impl eframe::App for PanelApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let background = if self.translucent { style::translucent_bg() } else { style::SOLID_BG };
         ui.painter().rect_filled(ui.max_rect(), 12, background);
+        self.update_line(ui);
         if !self.missing_tools.is_empty() {
             self.missing_tools_screen(ui);
             return;

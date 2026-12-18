@@ -2,7 +2,8 @@
 # Builds target/Дзиґа.app: a menu-bar-only app (LSUIElement), signed locally (design D12).
 # Usage: scripts/bundle.sh [--install | --pkg]
 #   --install  also copies it to ~/Applications
-#   --pkg      also builds the installer target/dzyga-<version>-arm64.pkg, to hand to others
+#   --pkg      also builds the installer target/dzyga-<version>-arm64.pkg, to hand to others, and
+#              the update archive target/dzyga-<version>-arm64.zip; a release carries both
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -123,9 +124,11 @@ exit 0
 SH
     cat > "$stage/scripts/postinstall" <<SH
 #!/bin/sh
-# Starts the new copy for the person sitting at the Mac, not as root.
+# Hands the app to the person sitting at the Mac, so later updates from inside the app replace it
+# without a password, then starts it for them, not as root.
 user="\$(/usr/bin/stat -f %Su /dev/console)"
 if [ -n "\$user" ] && [ "\$user" != "root" ]; then
+    /usr/sbin/chown -R "\$user:staff" "\$2/${name}.app"
     /bin/launchctl asuser "\$(/usr/bin/id -u "\$user")" /usr/bin/sudo -u "\$user" /usr/bin/open "\$2/${name}.app"
 fi
 exit 0
@@ -170,9 +173,15 @@ XML
     productbuild --distribution "$stage/distribution.xml" --resources "$stage/resources" \
         --package-path "$stage/packages" "$pkg" >/dev/null
     echo "Packed: $root/$pkg"
+    # The app alone, for updates from inside the app, which install it only if the same
+    # certificate signed it.
+    zip="target/dzyga-${version}-arm64.zip"
+    rm -f "$zip"
+    ditto -c -k --keepParent --norsrc --noextattr "$app" "$zip"
+    echo "Packed: $root/$zip"
     # The package has no Developer ID signature: send this checksum by another channel, so the
     # recipient can check the file with `shasum -a 256` before opening it.
-    shasum -a 256 "$pkg"
+    shasum -a 256 "$pkg" "$zip"
 elif [[ "${1:-}" == "--install" ]]; then
     mkdir -p "$HOME/Applications"
     rm -rf "$HOME/Applications/$name.app"
