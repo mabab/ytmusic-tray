@@ -6,6 +6,7 @@ mod release;
 mod signature;
 mod swap;
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,8 @@ pub use release::{Release, Version};
 
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 3600);
+/// No file unpacked from an archive may grow past this, in 512-byte blocks (64 MB).
+const MAX_UNPACKED_FILE_BLOCKS: &str = "131072";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum State {
@@ -163,19 +166,22 @@ fn install_archive(
     work: &Path,
     verify: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
+    // The folder around `work` must be this user's own before anything in it is deleted: a link
+    // there would point the deletion somewhere the app's Full Disk Access reaches.
+    let parent = work.parent().ok_or("no cache folder")?;
+    crate::private_fs::create_dir(parent).map_err(|e| e.to_string())?;
     let result = (|| {
         let _ = std::fs::remove_dir_all(work);
         crate::private_fs::create_dir(work).map_err(|e| e.to_string())?;
         let zip = work.join("update.zip");
         crate::private_fs::write(&zip, archive).map_err(|e| e.to_string())?;
         let unpacked = work.join("unpacked");
-        let status = std::process::Command::new("/usr/bin/ditto")
-            .args(["-x", "-k"])
-            .arg(&zip)
-            .arg(&unpacked)
-            .status()
-            .map_err(|e| e.to_string())?;
-        if !status.success() {
+        crate::private_fs::create_dir(&unpacked).map_err(|e| e.to_string())?;
+        // bsdtar refuses entries with `..`, absolute paths and writes through links, which ditto
+        // follows; the archive is not verified yet at this point.
+        let script = format!("ulimit -f {MAX_UNPACKED_FILE_BLOCKS} && exec /usr/bin/tar -x -f \"$1\" -C \"$2\"");
+        let unpack = run("/bin/sh", &[OsStr::new("-c"), OsStr::new(&script), OsStr::new("unpack"), zip.as_os_str(), unpacked.as_os_str()])?;
+        if !unpack.success {
             return Err("could not unpack the archive".into());
         }
         let new = unpacked.join(installed.file_name().ok_or("no app name")?);
@@ -200,13 +206,20 @@ fn install_archive(
 
 /// `CFBundleShortVersionString`, which the bundle's signature seals.
 fn bundle_version(bundle: &Path) -> Result<Version, String> {
-    let output = std::process::Command::new("/usr/bin/plutil")
-        .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
-        .arg(bundle.join("Contents/Info.plist"))
-        .output()
-        .map_err(|e| e.to_string())?;
+    let plist = bundle.join("Contents/Info.plist");
+    let args = ["-extract", "CFBundleShortVersionString", "raw", "-o", "-"].map(OsStr::new);
+    let output = run("/usr/bin/plutil", &[&args[..], &[plist.as_os_str()]].concat())?;
     let text = String::from_utf8_lossy(&output.stdout);
     Version::parse(text.trim()).ok_or_else(|| "the app has no version".into())
+}
+
+/// Runs a system tool as its own responsible process, with an empty environment, so the app's Full
+/// Disk Access does not reach it while it handles an archive that is not verified yet.
+fn run(program: &str, args: &[&OsStr]) -> Result<crate::extract::spawn::Output, String> {
+    let args: Vec<OsString> = args.iter().map(|arg| arg.to_os_string()).collect();
+    crate::extract::spawn::spawn(Path::new(program), &args, &[])
+        .and_then(|child| child.wait_with_output())
+        .map_err(|e| e.to_string())
 }
 
 fn work_dir() -> Option<PathBuf> {
@@ -243,6 +256,45 @@ mod tests {
         std::fs::create_dir_all(app.join("Contents")).unwrap();
         std::fs::write(app.join("Contents/Info.plist"), "old").unwrap();
         app
+    }
+
+    /// A zip of stored entries `(name, unix mode, bytes)`, written by hand so it can hold what no
+    /// archiver would write.
+    fn raw_zip(entries: &[(&str, u32, &[u8])]) -> Vec<u8> {
+        fn crc32(bytes: &[u8]) -> u32 {
+            let mut crc = !0u32;
+            for &byte in bytes {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                }
+            }
+            !crc
+        }
+        let (mut zip, mut central) = (Vec::new(), Vec::new());
+        for (name, mode, data) in entries {
+            let offset = zip.len() as u32;
+            let (crc, size, name_len) = (crc32(data), data.len() as u32, name.len() as u16);
+            zip.extend(0x0403_4b50u32.to_le_bytes());
+            zip.extend([20u16, 0x0800, 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()));
+            zip.extend([crc, size, size].iter().flat_map(|v| v.to_le_bytes()));
+            zip.extend([name_len, 0].iter().flat_map(|v| v.to_le_bytes()));
+            zip.extend(name.as_bytes());
+            zip.extend(*data);
+            central.extend(0x0201_4b50u32.to_le_bytes());
+            central.extend([0x031Eu16, 20, 0x0800, 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()));
+            central.extend([crc, size, size].iter().flat_map(|v| v.to_le_bytes()));
+            central.extend([name_len, 0, 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()));
+            central.extend([mode << 16, offset].iter().flat_map(|v| v.to_le_bytes()));
+            central.extend(name.as_bytes());
+        }
+        let (central_offset, central_size, count) = (zip.len() as u32, central.len() as u32, entries.len() as u16);
+        zip.extend(central);
+        zip.extend(0x0605_4b50u32.to_le_bytes());
+        zip.extend([0u16, 0, count, count].iter().flat_map(|v| v.to_le_bytes()));
+        zip.extend([central_size, central_offset].iter().flat_map(|v| v.to_le_bytes()));
+        zip.extend(0u16.to_le_bytes());
+        zip
     }
 
     fn plist(app: &Path) -> String {
@@ -306,5 +358,40 @@ mod tests {
         assert!(install_archive(&newer, Version(0, 1, 4), Version(0, 1, 4), &app, &root.path().join("work"), &|_| Ok(())).is_err(), "not newer");
         assert!(install_archive(b"not a zip", Version(0, 1, 4), Version(0, 1, 3), &app, &root.path().join("work"), &|_| Ok(())).is_err());
         assert_eq!(plist(&app), "old");
+    }
+
+    #[test]
+    fn an_archive_that_writes_outside_its_folder_writes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let app = installed(root.path());
+        let info = b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>0.1.4</string></dict></plist>";
+        let target = root.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        let link_to = target.to_str().unwrap().as_bytes();
+        let escapes = [
+            raw_zip(&[("Дзиґа.app/Contents/Info.plist", 0o100644, info), ("Дзиґа.app/../../../escaped", 0o100644, b"x")]),
+            raw_zip(&[("Дзиґа.app/Contents/Info.plist", 0o100644, info), ("Дзиґа.app/link", 0o120777, link_to), ("Дзиґа.app/link/escaped", 0o100644, b"x")]),
+            raw_zip(&[("/tmp/escaped-absolute-ytmusic-tray", 0o100644, b"x")]),
+        ];
+        for zip in escapes {
+            assert!(install_archive(&zip, Version(0, 1, 4), Version(0, 1, 3), &app, &root.path().join("cache/work"), &|_| Ok(())).is_err());
+        }
+        assert!(!root.path().join("escaped").exists());
+        assert!(!target.join("escaped").exists());
+        assert!(!Path::new("/tmp/escaped-absolute-ytmusic-tray").exists());
+        assert_eq!(plist(&app), "old");
+    }
+
+    #[test]
+    fn a_linked_cache_folder_is_left_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let app = installed(root.path());
+        let protected = root.path().join("protected");
+        std::fs::create_dir_all(protected.join("work")).unwrap();
+        std::fs::write(protected.join("work/keep"), b"keep").unwrap();
+        std::os::unix::fs::symlink(&protected, root.path().join("cache")).unwrap();
+        let zip = archive(root.path(), "0.1.4");
+        assert!(install_archive(&zip, Version(0, 1, 4), Version(0, 1, 3), &app, &root.path().join("cache/work"), &|_| Ok(())).is_err());
+        assert_eq!(std::fs::read(protected.join("work/keep")).unwrap(), b"keep");
     }
 }

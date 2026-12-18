@@ -45,7 +45,7 @@ Any failure while downloading, unpacking, verifying or swapping SHALL leave the 
 - **THEN** the running version keeps working and the panel shows the reason with Try again
 
 ### Requirement: A copy the person does not own updates through the release page
-When the installed bundle is not owned by the person or its folder is not writable, Download SHALL open the release page in the browser instead of installing.
+When the installed bundle is not owned by the person or its folder is not writable, Download SHALL open the release page in the browser instead of installing. The installer SHALL give the bundle to the person only when they are an administrator.
 
 #### Scenario: Installed by an older installer
 - **WHEN** the bundle belongs to root and the person clicks Download

@@ -92,8 +92,9 @@ first line always shows the installed version, gets **Download version X.Y.Z**. 
 without that click. The app takes the
 new version only if it was signed with the same certificate as the one running, so neither GitHub
 nor the network can slip in another program; then it swaps itself in place and restarts, without a
-password. A copy installed by a package older than 0.1.4 belongs to root: Download opens the release
-page instead, and installing that package once hands the app to you.
+password. This needs the app to be yours: the 0.1.4 package gives it to you if you are an
+administrator of the Mac. A copy installed by an older package, or by someone without
+administrator rights, belongs to root: Download opens the release page instead.
 The installer shows the same steps in Ukrainian. If songs stop playing one
 day, `brew upgrade yt-dlp` usually fixes it.
 

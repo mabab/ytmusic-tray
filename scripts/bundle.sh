@@ -91,6 +91,11 @@ if [[ "$(wc -l <<<"$identities")" -gt 1 ]]; then
     echo "More than one \"ytmusic-tray local signing\" identity in $keychain; not signing." >&2
     exit 1
 fi
+if [[ -z "$identities" && "${1:-}" == "--pkg" ]]; then
+    # An ad-hoc release could never update itself, and every install of it would lose its grants.
+    echo "No signing certificate; a release must be signed. Run scripts/make-signing-cert.sh once." >&2
+    exit 1
+fi
 if [[ -n "$identities" ]]; then
     codesign --force --options runtime --keychain "$keychain" --sign "$identities" "$app"
     security lock-keychain "$keychain"
@@ -124,13 +129,26 @@ exit 0
 SH
     cat > "$stage/scripts/postinstall" <<SH
 #!/bin/sh
-# Hands the app to the person sitting at the Mac, so later updates from inside the app replace it
-# without a password, then starts it for them, not as root.
+# Gives the person sitting at the Mac, if they are an administrator, their own copy of the app, so
+# later updates from inside the app replace it without a password; then starts it for them, not
+# as root. Root never changes an owner here: /Applications is writable by every administrator, and
+# a chown of whatever lies there could be pointed at system files through hard links. The copy is
+# made by the person's own processes instead, so it can hold nothing they could not read anyway.
 user="\$(/usr/bin/stat -f %Su /dev/console)"
-if [ -n "\$user" ] && [ "\$user" != "root" ]; then
-    /usr/sbin/chown -R "\$user:staff" "\$2/${name}.app"
-    /bin/launchctl asuser "\$(/usr/bin/id -u "\$user")" /usr/bin/sudo -u "\$user" /usr/bin/open "\$2/${name}.app"
+app="\$2/${name}.app"
+[ -n "\$user" ] && [ "\$user" != "root" ] || exit 0
+as_user() { /usr/bin/sudo -u "\$user" "\$@"; }
+if /usr/sbin/dseditgroup -o checkmember -m "\$user" admin >/dev/null 2>&1; then
+    copy="\$(as_user /usr/bin/mktemp -d "\$2/.${name}.app.XXXXXX")" || copy=""
+    if [ -n "\$copy" ] && as_user /usr/bin/ditto "\$app" "\$copy" && as_user /bin/chmod 755 "\$copy"; then
+        /bin/rm -rf "\$app" && as_user /bin/mv "\$copy" "\$app"
+    fi
+    # A leftover copy is the person's and theirs to delete; kept if it is the only one left.
+    if [ -n "\$copy" ] && [ -d "\$app" ]; then
+        as_user /bin/rm -rf "\$copy"
+    fi
 fi
+/bin/launchctl asuser "\$(/usr/bin/id -u "\$user")" /usr/bin/sudo -u "\$user" /usr/bin/open "\$app"
 exit 0
 SH
     chmod 755 "$stage/scripts/preinstall" "$stage/scripts/postinstall"

@@ -36,19 +36,40 @@ newer than the running one, so an old signed release cannot be replayed as a dow
 build has a cdhash requirement that no other build meets, so it never updates itself.
 
 ### U3. Install by atomic swap
-The archive (capped at 64 MB) goes into `~/Library/Caches/ytmusic-tray/update/` (0700), is unpacked
-with `ditto -x -k`, checked (U2), then copied with `ditto` next to the installed bundle as a hidden
-sibling and exchanged with it by `renamex_np(RENAME_SWAP)`. The old bundle, now at the sibling path,
-is deleted. A detached `/bin/sh` waits for this process to exit and runs `open` on the bundle; the
+The archive (capped at 64 MB) goes into `~/Library/Caches/ytmusic-tray/update/` (0700, refused if
+it or the folder around it is a link or not the person's) and is unpacked with the system `tar`
+(bsdtar), which refuses entries with `..` and writes through links and strips a leading `/`; `ditto -x -k`
+was tried and writes a `../` entry outside its folder. No unpacked file may pass 64 MB. It is then
+checked (U2), copied with `ditto` into a folder this step creates itself next to the installed
+bundle (`.<name>.update-<random>`, exclusive `mkdir`) and exchanged with the bundle by
+`renamex_np(RENAME_SWAP)`. /Applications is writable by every administrator, so the folder's
+device and inode are read through a descriptor right after it is made, with its owner and mode
+0700 checked, and after the exchange the installed bundle must be that very folder; one swapped in
+after the check is exchanged back out. A process of the same person could still change the bundle
+at any time; a changed bundle then fails its designated requirement and loses its grants (U4).
+The old bundle, now at the staging path, is deleted. `tar`, `ditto` and
+`plutil` run as their own responsible processes with an empty environment (the yt-dlp spawn), so
+the app's Full Disk Access does not reach them while they handle an archive not yet verified. A detached `/bin/sh` waits for this process to exit and runs `open` on the bundle; the
 app then quits through its usual path. The swap needs the parent folder writable and the bundle
 owned by the person; otherwise the app opens the release page. The download carries no quarantine
 flag (only browsers and LaunchServices-aware apps set it), so the new copy is not translocated.
 
 ### U4. Installer hands the bundle over
-postinstall runs `chown -R <console user>:staff` on the installed bundle. A user-owned bundle can be
-changed by any program the person runs, but a changed bundle no longer satisfies its designated
-requirement, so neither Full Disk Access nor the Keychain grant would trust it, and the hardened
-runtime refuses to launch a broken signature. This is how apps dragged into Applications are owned.
+When the person at the Mac is an administrator, postinstall has their own processes copy the
+bundle (`mktemp -d` and `ditto` through `sudo -u`), deletes the root-owned one and has them move the
+copy into its place. Root never runs `chown`: /Applications is writable by every administrator, so
+between Installer and postinstall a program could put a folder of hard links to system files at the
+bundle's path, and `chown -R` would hand those files over. A copy made by the person holds nothing
+they could not read already. Root still deletes the old bundle by its path; a program with
+administrator rights could move another root-owned folder there first and have it deleted. That
+destroys files but gives no rights, and such a program can already delete /Applications entries.
+A leftover copy is deleted by the person's processes, and only while the app is in place. A
+standard user keeps the root-owned bundle: they cannot write
+/Applications, so they could not replace it anyway, and Download opens the release page.
+
+A user-owned bundle can be changed by any program the person runs, but a changed bundle no longer
+satisfies its designated requirement, so neither Full Disk Access nor the Keychain grant would trust
+it. This is how apps dragged into Applications are owned.
 
 ### U5. Shown in the panel, reached from the menu
 `update::Updater` keeps the state (`Idle`, `Available`, `Installing`, `Failed`) behind a mutex and
@@ -66,4 +87,9 @@ on the play symbol, which the owner found too quiet.
 - [The Keychain may ask about the browser's Safe Storage key again after each new build] → measured
   during implementation; documented in the README if so. Only a Developer ID would avoid it.
 - [GitHub API rate limit, 60 requests an hour per IP] → one request a day.
-- [`responsibility`-style private APIs] → none used here; `renamex_np` is public.
+- [`responsibility`-style private APIs] → the disclaim of yt-dlp's spawn is reused, looked up at
+  run time; without it the tools run as before. `renamex_np` is public.
+- [Builds from before 0.1.2 started yt-dlp with the app's responsibility] → if one signed with the
+  same certificate is run again, it can lend Full Disk Access to a replaced yt-dlp. Only a new
+  certificate ends that; it would make everyone grant access again.
+- [A release built without the certificate] → `bundle.sh --pkg` refuses to build one.

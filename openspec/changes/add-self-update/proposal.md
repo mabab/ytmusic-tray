@@ -33,9 +33,10 @@ without ever updating silently.
 
 - New module `src/update/` (release check, signature check, swap and relaunch); panel and menu
   changes in `src/ui/mod.rs` and `src/shell/mod.rs`.
-- `scripts/bundle.sh`: the zip, and `chown` of the bundle in postinstall.
+- `scripts/bundle.sh`: the zip; postinstall gives an administrator their own copy of the bundle;
+  `--pkg` refuses to build without the signing certificate.
 - Releases carry two assets: the `.pkg` for a first install, the `.zip` for updates.
 - No new crates: `reqwest`, `security-framework` and `libc` are already there; unpacking uses the
-  system `ditto`, reading the version the system `plutil`.
+  system `tar`, copying `ditto`, reading the version `plutil`, all outside the app's grants.
 - Privacy: one request a day to api.github.com, carrying the IP address and the app's name and
   version in the User-Agent.

@@ -2,7 +2,7 @@
 
 mod cache;
 mod prefetch;
-mod spawn;
+pub(crate) mod spawn;
 mod ytdlp;
 
 pub use cache::LinkCache;
