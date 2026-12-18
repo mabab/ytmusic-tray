@@ -17,6 +17,8 @@ pub const APP_NAME: &str = "Дзиґа";
 fn main() -> eframe::Result {
     // Cookie files an earlier run left behind (killed, crashed, logged out).
     session::remove_cookie_files();
+    // Started from App Translocation and then moved: quit before macOS takes the code away.
+    shell::relocation::watch();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([360.0, 600.0])
