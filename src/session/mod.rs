@@ -71,8 +71,8 @@ fn denied(browser: &Browser) -> String {
 fn blocked_text(browser: &Browser) -> String {
     let name = browser.name();
     crate::i18n::trf!(
-        "macOS не дає Дзизі прочитати дані {name}. Відкрийте налаштування й перетягніть значок нижче в список «Повний доступ до диска». Далі Дзиґа продовжить сама.",
-        "macOS keeps the app out of {name}'s data. Open Settings and drag the icon below into the Full Disk Access list. The app goes on by itself after that."
+        "Щоб увійти у ваш YouTube, Дзиґа бере з {name} лише cookies YouTube, а macOS дає їх прочитати тільки з повним доступом до диска. Відкрийте налаштування й перетягніть значок нижче в список «Повний доступ до диска». Далі Дзиґа продовжить сама.",
+        "To sign in to your YouTube, the app uses only the YouTube cookies from {name}, and macOS lets it read them only with Full Disk Access. Open Settings and drag the icon below into the Full Disk Access list. The app goes on by itself after that."
     )
 }
 

@@ -29,6 +29,19 @@
 
 </div>
 
+## Your data
+
+Дзиґа collects nothing. There is no account, no server of its own, no analytics, telemetry or crash
+reports. It talks to YouTube Music and Google's servers the way the website does, and to GitHub at
+launch and once a day to look for a newer version (and to download it when you click Download);
+nothing else leaves your Mac.
+
+Full Disk Access and, for Chromium browsers, the Keychain permission are needed for one thing only:
+to get your YouTube cookies from the browser you chose, so the app is signed in as you. It keeps
+only those; no other site's cookies and no other data are kept or sent anywhere. (Safari stores all
+cookies in one file, which the app reads and filters; Firefox's `profiles.ini` tells it which
+profile to use.) Details are under [Privacy and security](#privacy-and-security).
+
 ## Features
 
 - **Menu bar only.** Click the icon, a panel drops down; click away and it hides. The icon shows
@@ -76,11 +89,12 @@ You need an Apple Silicon Mac with macOS 13 or later, one of those browsers sign
    certificate: click Done, then System Settings → Privacy & Security → **Open Anyway**. The
    installer puts the app into Applications and starts it; a running older copy is quit first.
 3. The app opens its panel by itself and asks which browser you are signed in to YouTube in.
-4. macOS lets no app read another app's data without Full Disk Access, and no app can ask for it
-   with a prompt. Click **Open Settings** (**Відкрити налаштування**) and drag the app's icon from
+4. The app needs Full Disk Access only to read the browser's YouTube cookies: macOS lets no app
+   read another app's data without it, and no app can ask for it with a prompt. Click **Open Settings** (**Відкрити налаштування**) and drag the app's icon from
    the panel into the Full Disk Access list. The app notices the grant within seconds and goes on.
 5. For Chrome and the other Chromium browsers macOS then asks whether Дзиґа may use the browser's
-   "… Safe Storage" key in the Keychain: choose **Always Allow**. Safari and Firefox need no such
+   "… Safe Storage" key in the Keychain, which those browsers encrypt their cookies with: choose
+   **Always Allow**. Safari and Firefox need no such
    step.
 
 **Choose another browser** (**Вибрати інший браузер**) in the right-click menu starts over.
@@ -115,9 +129,12 @@ browser cookies ──► YouTube Music (InnerTube API) ──► your library, 
 
 ## Privacy and security
 
+- **Nothing is collected.** No analytics, telemetry, crash reports or server of the app's own; the
+  only connections are to YouTube Music and Google (lists, streams, covers) and the update check
+  on GitHub.
 - **Only YouTube cookies** are read from the browser. A Chromium browser's "… Safe Storage"
   password is read in-process through Security.framework, so a Keychain "Always Allow" trusts this
-  app and no shared helper. The only thing saved is which browser you chose.
+  app and no shared helper. Of the browser's data, only the choice of browser is saved.
 - **The session stays in memory.** yt-dlp gets it through a 0600 file in a private 0700 folder
   under `$TMPDIR`, deleted when yt-dlp exits. Quit stops running yt-dlp processes and deletes the
   files, and the next start deletes what a crash left. Logs and errors never carry cookie values.
@@ -128,8 +145,8 @@ browser cookies ──► YouTube Music (InnerTube API) ──► your library, 
 - **yt-dlp is locked down.** It runs from a path owned by you or root and writable by nobody else,
   with `--ignore-config --no-plugin-dirs` and a cleared environment. Video ids and stream links are
   checked before use.
-- **One request a day to GitHub** asks for the latest release; it carries your IP address and the
-  app's name and version, nothing else. An update is installed only after you click Download and only
+- **A request to GitHub at launch and once a day** asks for the latest release; it carries your IP
+  address and the app's name and version, nothing else. An update is installed only after you click Download and only
   if the same certificate signed it.
 - **Hardened runtime.** Nothing can be injected into the process that holds Full Disk Access.
   Files the app writes are readable by you only.
