@@ -2,6 +2,7 @@
 
 mod drag;
 pub mod panel;
+pub mod relocation;
 pub mod tools;
 
 use std::cell::RefCell;
