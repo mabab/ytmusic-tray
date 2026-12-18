@@ -108,9 +108,8 @@ browser cookies ──► YouTube Music (InnerTube API) ──► your library, 
 - **The session stays in memory.** yt-dlp gets it through a 0600 file in a private 0700 folder
   under `$TMPDIR`, deleted when yt-dlp exits. Quit stops running yt-dlp processes and deletes the
   files, and the next start deletes what a crash left. Logs and errors never carry cookie values.
-- **Full Disk Access reaches yt-dlp and deno too.** macOS counts the programs the app starts as the
-  app, so those Homebrew tools run with its grant. Anything that can change them as you could use
-  that, so keep Homebrew to tools you trust.
+- **Full Disk Access stays with the app.** yt-dlp is started as a process macOS holds responsible
+  for itself, so neither it nor the deno it runs gets the app's grant.
 - **yt-dlp is locked down.** It runs from a path owned by you or root and writable by nobody else,
   with `--ignore-config --no-plugin-dirs` and a cleared environment. Video ids and stream links are
   checked before use.

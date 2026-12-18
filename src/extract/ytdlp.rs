@@ -1,9 +1,11 @@
+use std::ffi::OsString;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
 use crate::session::Session;
+use super::spawn;
 use crate::shell::tools;
 
 /// Premium Opus 256k, Opus ~160k, AAC 256k, AAC 128k (spec: Best available audio quality).
@@ -104,8 +106,8 @@ pub fn parse_output(json: &Value) -> Result<StreamLink, ExtractError> {
     })
 }
 
-/// Runs yt-dlp as a subprocess. The session's cookies go through a private temporary file that
-/// lives only while the process runs.
+/// Runs yt-dlp as a subprocess of its own, outside the app's privacy grants. The session's cookies
+/// go through a private temporary file that lives only while the process runs.
 #[derive(Clone, Default)]
 pub struct YtDlp;
 
@@ -124,35 +126,32 @@ impl YtDlp {
             None => None,
         };
         // A clean environment and no user config or plugins: they would see the cookies.
-        let mut command = tokio::process::Command::new(program);
-        command.env_clear().env("PATH", &path);
+        let mut env: Vec<(OsString, OsString)> = vec![("PATH".into(), path.into())];
         for name in ["HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"] {
             if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
+                env.push((name.into(), value));
             }
         }
-        command
-            .args(["-J", "--no-playlist", "--no-warnings", "--ignore-config", "--no-plugin-dirs", "-f", FORMAT])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
+        let mut args: Vec<OsString> =
+            ["-J", "--no-playlist", "--no-warnings", "--ignore-config", "--no-plugin-dirs", "-f", FORMAT].map(OsString::from).into();
         if let Some(file) = &cookie_file {
-            command.arg("--cookies").arg(file.path());
+            args.push("--cookies".into());
+            args.push(file.path().into());
         }
-        command.arg(format!("https://music.youtube.com/watch?v={video_id}"));
+        args.push(format!("https://music.youtube.com/watch?v={video_id}").into());
 
-        let child = command.spawn().map_err(|e| ExtractError::Failed(e.to_string()))?;
-        let _running = child.id().map(|pid| {
-            RUNNING.lock().unwrap().push(pid);
-            Running(pid)
-        });
-        let output = tokio::time::timeout(TIMEOUT, child.wait_with_output())
+        let child = spawn::spawn(&program, &args, &env).map_err(|e| ExtractError::Failed(e.to_string()))?;
+        RUNNING.lock().unwrap().push(child.pid());
+        let _running = Running(child.pid());
+        // A timeout or a dropped extraction kills yt-dlp before its cookie file goes.
+        let _kill = child.kill_on_drop();
+        let output = tokio::time::timeout(TIMEOUT, tokio::task::spawn_blocking(move || child.wait_with_output()))
             .await
             .map_err(|_| ExtractError::Timeout)?
+            .map_err(|e| ExtractError::Failed(e.to_string()))?
             .map_err(|e| ExtractError::Failed(e.to_string()))?;
         drop(cookie_file);
-        if !output.status.success() {
+        if !output.success {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");
             return Err(ExtractError::Failed(last.to_string()));
@@ -212,6 +211,13 @@ mod tests {
         for bad in ["-oX", "dQw4w9WgXc", "dQw4w9WgXcQQ", "dQw4w9WgX&Q", "dQw4w9 gXcQ"] {
             assert!(!is_video_id(bad), "{bad}");
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "uses yt-dlp and the network; run with --ignored"]
+    async fn live_link_without_a_session() {
+        let link = YtDlp.stream_link("dQw4w9WgXcQ", None).await.unwrap();
+        assert!(link.url.starts_with("https://"));
     }
 
     #[tokio::test]

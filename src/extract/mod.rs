@@ -2,6 +2,7 @@
 
 mod cache;
 mod prefetch;
+mod spawn;
 mod ytdlp;
 
 pub use cache::LinkCache;
