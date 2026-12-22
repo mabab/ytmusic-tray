@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дзиґа: плеєр YouTube Music у рядку меню Mac</title>
+<meta name="description" content="Безкоштовний плеєр YouTube Music у рядку меню Mac: плейлисти, вподобані пісні, подкасти й мікси без вкладки браузера та Electron. Код відкритий.">
+<link rel="canonical" href="https://mabab.github.io/ytmusic-tray/uk/">
+<link rel="alternate" hreflang="en" href="https://mabab.github.io/ytmusic-tray/">
+<link rel="alternate" hreflang="uk" href="https://mabab.github.io/ytmusic-tray/uk/">
+<link rel="alternate" hreflang="x-default" href="https://mabab.github.io/ytmusic-tray/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Дзиґа">
+<meta property="og:title" content="Дзиґа: плеєр YouTube Music у рядку меню Mac">
+<meta property="og:description" content="Безкоштовний плеєр YouTube Music у рядку меню Mac: плейлисти, вподобані пісні, подкасти й мікси без вкладки браузера та Electron. Код відкритий.">
+<meta property="og:url" content="https://mabab.github.io/ytmusic-tray/uk/">
+<meta property="og:image" content="https://mabab.github.io/ytmusic-tray/og-uk.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="uk_UA">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="Дзиґа: Плеєр YouTube Music у рядку меню Mac">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Дзиґа: плеєр YouTube Music у рядку меню Mac">
+<meta name="twitter:description" content="Безкоштовний плеєр YouTube Music у рядку меню Mac: плейлисти, вподобані пісні, подкасти й мікси без вкладки браузера та Electron. Код відкритий.">
+<meta name="twitter:image" content="https://mabab.github.io/ytmusic-tray/og-uk.png">
+<meta name="twitter:image:alt" content="Дзиґа: Плеєр YouTube Music у рядку меню Mac">
+<meta name="theme-color" content="#fcfaf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#110d13" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "SoftwareApplication",
+ "name": "Дзиґа",
+ "alternateName": "Dzyga",
+ "description": "Безкоштовний плеєр YouTube Music у рядку меню Mac: плейлисти, вподобані пісні, подкасти й мікси без вкладки браузера та Electron. Код відкритий.",
+ "url": "https://mabab.github.io/ytmusic-tray/uk/",
+ "image": "https://mabab.github.io/ytmusic-tray/icon.png",
+ "screenshot": [
+  "https://mabab.github.io/ytmusic-tray/screenshots/playlists.png",
+  "https://mabab.github.io/ytmusic-tray/screenshots/likes.png",
+  "https://mabab.github.io/ytmusic-tray/screenshots/queue.png",
+  "https://mabab.github.io/ytmusic-tray/screenshots/podcasts.png"
+ ],
+ "operatingSystem": "macOS 13 or later (Apple Silicon)",
+ "applicationCategory": "MultimediaApplication",
+ "downloadUrl": "https://github.com/mabab/ytmusic-tray/releases/latest",
+ "featureList": [
+  "Лише в рядку меню",
+  "Нативна й легка",
+  "Без окремого входу",
+  "Ваша бібліотека",
+  "Згенеровано для вас",
+  "Без пауз і з радіо",
+  "Медіаклавіші",
+  "Доступність"
+ ],
+ "license": "https://github.com/mabab/ytmusic-tray/blob/main/LICENSE",
+ "inLanguage": "uk",
+ "offers": {
+  "@type": "Offer",
+  "price": "0",
+  "priceCurrency": "USD"
+ },
+ "author": {
+  "@type": "Person",
+  "name": "mabab",
+  "url": "https://github.com/mabab"
+ }
+}
+</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "Як слухати YouTube Music на Mac без вкладки браузера?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Дзиґа грає музику з рядка меню у власній легкій панелі. Браузер потрібен лише для того, щоб узяти ваш вхід у YouTube."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Чи є офіційний застосунок YouTube Music для Mac?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Google його не випускає. Дзиґа — це неофіційний нативний клієнт, який грає вашу бібліотеку з рядка меню."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Чи потрібен YouTube Premium?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Окремої підписки на сам плеєр немає. Він працює з вашим акаунтом, і з Premium ви маєте його переваги."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Чи безпечно давати повний доступ до диска?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Доступ потрібен, щоб прочитати кукі YouTube з вибраного браузера. Код відкритий, його можна перевірити."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Пісні перестали грати. Що робити?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Оновіть yt-dlp: brew upgrade yt-dlp."
+   }
+  }
+ ]
+}
+</script>
+</head>
+<body class="ytmusic-tray">
+<div class="ukraine">
+<span class="flag" aria-hidden="true"></span><strong>Підтримайте Україну</strong>
+<a href="https://www.sternenkofund.org/" rel="noopener" data-goatcounter-click="donate-sternenko">Задонатити у фонд Стерненка</a>
+<a href="https://base.monobank.ua/rusoriz" rel="noopener" data-goatcounter-click="donate-monobase">Щомісяця через monobase</a>
+</div>
+<header class="hero">
+<nav class="wrap">
+<a class="brand" href="./"><img src="../icon.png" width="32" height="32" alt="">Дзиґа</a>
+<span><a href="../" hreflang="en" lang="en">English</a><a href="https://github.com/mabab/ytmusic-tray">GitHub</a></span>
+</nav>
+<div class="wrap intro">
+<img class="app-icon" src="../icon.png" width="104" height="104" alt="Дзиґа">
+<h1>Плеєр YouTube Music у рядку меню Mac</h1>
+<p class="lead">Дзиґа — це маленький нативний плеєр: клік по іконці в рядку меню, і перед вами ваші плейлисти, вподобані пісні, подкасти та мікси. Без вкладки браузера й без Electron.</p>
+<p><a class="button" href="https://github.com/mabab/ytmusic-tray/releases/latest" data-goatcounter-click="download-ytmusic-tray">Завантажити для macOS</a></p>
+<p class="req">Безкоштовно, код відкритий. Apple Silicon, macOS 13 або новіша. Інтерфейс українською та англійською.</p>
+</div>
+</header>
+<main>
+<section class="wrap">
+<h2>YouTube Music у рядку меню</h2>
+<div class="gallery">
+<div class="shots">
+<figure><img src="../screenshots/playlists.png" width="720" height="1200" alt="Вкладка плейлистів Дзиґи: згенеровані плейлисти, бібліотека та мікси"><figcaption>Плейлисти та мікси</figcaption></figure>
+<figure><img src="../screenshots/likes.png" width="720" height="1200" alt="Список вподобаних пісень у Дзизі" loading="lazy"><figcaption>Вподобані пісні</figcaption></figure>
+<figure><img src="../screenshots/queue.png" width="720" height="1200" alt="Черга відтворення в Дзизі" loading="lazy"><figcaption>Черга</figcaption></figure>
+<figure><img src="../screenshots/podcasts.png" width="720" height="1200" alt="Вкладка подкастів у Дзизі" loading="lazy"><figcaption>Подкасти</figcaption></figure>
+</div>
+</div>
+</section>
+<section class="wrap">
+<h2>Що вміє плеєр YouTube Music у рядку меню</h2>
+<ul class="features">
+<li><h3>Лише в рядку меню</h3><p>Панель випадає з іконки й ховається, коли клікнути деінде. Без іконки в Dock і без вікон.</p></li>
+<li><h3>Нативна й легка</h3><p>Написана на Rust, без вебрушія. Коли панель закрита, під час музики займає значно менше 1% ядра процесора.</p></li>
+<li><h3>Без окремого входу</h3><p>Бере сеанс YouTube з вашого браузера: Chrome, Safari, Firefox, Arc, Brave, Edge, Vivaldi або Opera. YouTube Premium теж працює.</p></li>
+<li><h3>Ваша бібліотека</h3><p>Плейлисти, вподобані пісні, подкасти, пошук і мікси з головної YouTube Music.</p></li>
+<li><h3>Згенеровано для вас</h3><p>Три плейлисти з пісень, яких ви ще не вподобали, схожих на ваші.</p></li>
+<li><h3>Без пауз і з радіо</h3><p>Наступні треки готуються заздалегідь, а радіо грає схоже після кінця черги.</p></li>
+<li><h3>Медіаклавіші</h3><p>Працює з медіаклавішами клавіатури та віджетом «Зараз грає» в macOS.</p></li>
+<li><h3>Доступність</h3><p>Підписані для VoiceOver елементи, повне керування з клавіатури, враховує зменшення руху та підвищений контраст.</p></li>
+</ul>
+</section>
+<section class="wrap guide">
+<h2>Як слухати YouTube Music на Mac</h2>
+<div>
+<article><h3>YouTube Music без вкладки браузера</h3><p>Вкладка з YouTube Music губиться серед інших і їсть пам’ять. Дзиґа переносить плеєр у рядок меню macOS: один клік відкриває панель із поточним треком, керуванням і гучністю, а клік деінде ховає її.</p></article>
+<article><h3>Нативний плеєр, а не обгортка на Electron</h3><p>Багато настільних плеєрів — це сайт, загорнутий у браузерний рушій. Дзиґа написана на Rust із власним інтерфейсом, тому відкривається миттєво, а з закритою панеллю під час музики займає значно менше 1% ядра процесора.</p></article>
+<article><h3>Ваші плейлисти, вподобані пісні та подкасти</h3><p>Увійдіть у YouTube у своєму браузері, і Дзиґа покаже ту саму бібліотеку: плейлисти, вподобані пісні, подкасти, пошук і мікси з головної. Ще вона складає три плейлисти зі схожих пісень, яких ви не вподобали.</p></article>
+<article><h3>Медіаклавіші та «Зараз грає» в macOS</h3><p>Відтворення, пауза та перемикання працюють з медіаклавіш клавіатури й віджета «Зараз грає». Наступні треки готуються заздалегідь, тож пісні йдуть без пауз, а після черги грає радіо.</p></article>
+</div>
+</section>
+<section class="wrap privacy">
+<h2>Нічого не збирає</h2>
+<p>Без аналітики, телеметрії, звітів про збої та власного сервера. Дзиґа спілкується лише з YouTube Music і Google, а ще з GitHub, щоб перевірити оновлення. З браузера зберігає тільки кукі YouTube.</p>
+</section>
+<section class="wrap narrow">
+<h2>Як встановити Дзиґу на Mac</h2>
+<ol>
+<li>Встановіть через Homebrew дві утиліти, потрібні плеєру: <code>brew install yt-dlp deno</code></li>
+<li>Завантажте <code>dzyga-&lt;версія&gt;-arm64.pkg</code> з останнього релізу й перевірте, що <code>shasum -a 256 ~/Downloads/dzyga-*.pkg</code> збігається з сумою в описі релізу.</li>
+<li>Застосунок не нотаризований Apple. Коли macOS напише, що не може перевірити розробника, закрийте вікно, відкрийте «Системні параметри», «Приватність і безпека» й натисніть <b>«Усе одно відкрити»</b>.</li>
+<li>Виберіть браузер, у якому ви увійшли в YouTube.</li>
+<li>Дайте повний доступ до диска: він потрібен лише щоб прочитати кукі YouTube з цього браузера. Для браузерів на Chromium ще натисніть <b>«Завжди дозволяти»</b> у вікні Зв’язки ключів.</li>
+</ol>
+<p class="actions"><a class="button" href="https://github.com/mabab/ytmusic-tray/releases/latest" data-goatcounter-click="download-ytmusic-tray">Завантажити для macOS</a>
+<button type="button" class="button ghost" popovertarget="support" data-goatcounter-click="support-ytmusic-tray">Підтримати проєкт</button></p>
+<div id="support" popover>Підтримку проєкту ще не відкрито. Дякуємо за інтерес!</div>
+</section>
+<section class="wrap narrow">
+<h2>YouTube Music на Mac: питання та відповіді</h2>
+<details><summary>Як слухати YouTube Music на Mac без вкладки браузера?</summary><p>Дзиґа грає музику з рядка меню у власній легкій панелі. Браузер потрібен лише для того, щоб узяти ваш вхід у YouTube.</p></details>
+<details><summary>Чи є офіційний застосунок YouTube Music для Mac?</summary><p>Google його не випускає. Дзиґа — це неофіційний нативний клієнт, який грає вашу бібліотеку з рядка меню.</p></details>
+<details><summary>Чи потрібен YouTube Premium?</summary><p>Окремої підписки на сам плеєр немає. Він працює з вашим акаунтом, і з Premium ви маєте його переваги.</p></details>
+<details><summary>Чи безпечно давати повний доступ до диска?</summary><p>Доступ потрібен, щоб прочитати кукі YouTube з вибраного браузера. Код відкритий, його можна перевірити.</p></details>
+<details><summary>Пісні перестали грати. Що робити?</summary><p>Оновіть yt-dlp: <code>brew upgrade yt-dlp</code>.</p></details>
+</section>
+</main>
+<footer>
+<div class="wrap">
+<p><a href="https://github.com/mabab/ytmusic-tray">Код на GitHub</a><a href="https://github.com/mabab/ytmusic-tray/blob/main/LICENSE">Ліцензія MIT</a></p>
+<p>Інший застосунок того ж автора: <a href="https://mabab.github.io/memento/uk/">Memento: скріншоти та запис екрана на Mac безкоштовно</a></p>
+<p class="fine">Дзиґа — це неофіційний клієнт, не пов’язаний з Google чи YouTube і не схвалений ними. Користуйтеся на власний розсуд.</p>
+
+</div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dzyga: YouTube Music player for the Mac menu bar</title>
+<meta name="description" content="Free native YouTube Music player for the Mac menu bar: playlists, likes, podcasts and mixes without a browser tab or Electron. Open source.">
+<link rel="canonical" href="https://mabab.github.io/ytmusic-tray/">
+<link rel="alternate" hreflang="en" href="https://mabab.github.io/ytmusic-tray/">
+<link rel="alternate" hreflang="uk" href="https://mabab.github.io/ytmusic-tray/uk/">
+<link rel="alternate" hreflang="x-default" href="https://mabab.github.io/ytmusic-tray/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dzyga">
+<meta property="og:title" content="Dzyga: YouTube Music player for the Mac menu bar">
+<meta property="og:description" content="Free native YouTube Music player for the Mac menu bar: playlists, likes, podcasts and mixes without a browser tab or Electron. Open source.">
+<meta property="og:url" content="https://mabab.github.io/ytmusic-tray/">
+<meta property="og:image" content="https://mabab.github.io/ytmusic-tray/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="uk_UA">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="Dzyga: YouTube Music player in your Mac menu bar">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Dzyga: YouTube Music player for the Mac menu bar">
+<meta name="twitter:description" content="Free native YouTube Music player for the Mac menu bar: playlists, likes, podcasts and mixes without a browser tab or Electron. Open source.">
+<meta name="twitter:image" content="https://mabab.github.io/ytmusic-tray/og-en.png">
+<meta name="twitter:image:alt" content="Dzyga: YouTube Music player in your Mac menu bar">
+<meta name="theme-color" content="#fcfaf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#110d13" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "SoftwareApplication",
+ "name": "Dzyga",
+ "alternateName": "Дзиґа",
+ "description": "Free native YouTube Music player for the Mac menu bar: playlists, likes, podcasts and mixes without a browser tab or Electron. Open source.",
+ "url": "https://mabab.github.io/ytmusic-tray/",
+ "image": "https://mabab.github.io/ytmusic-tray/icon.png",
+ "screenshot": [
+  "https://mabab.github.io/ytmusic-tray/screenshots/en/playlists.png",
+  "https://mabab.github.io/ytmusic-tray/screenshots/en/likes.png",
+  "https://mabab.github.io/ytmusic-tray/screenshots/en/queue.png",
+  "https://mabab.github.io/ytmusic-tray/screenshots/en/podcasts.png"
+ ],
+ "operatingSystem": "macOS 13 or later (Apple Silicon)",
+ "applicationCategory": "MultimediaApplication",
+ "downloadUrl": "https://github.com/mabab/ytmusic-tray/releases/latest",
+ "featureList": [
+  "Menu bar only",
+  "Native and light",
+  "No separate login",
+  "Your library",
+  "Generated for you",
+  "No gaps, radio",
+  "Media keys",
+  "Accessible"
+ ],
+ "license": "https://github.com/mabab/ytmusic-tray/blob/main/LICENSE",
+ "inLanguage": "en",
+ "offers": {
+  "@type": "Offer",
+  "price": "0",
+  "priceCurrency": "USD"
+ },
+ "author": {
+  "@type": "Person",
+  "name": "mabab",
+  "url": "https://github.com/mabab"
+ }
+}
+</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "Can I play YouTube Music on a Mac without a browser tab?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. Dzyga plays it from the menu bar with its own lightweight panel. The browser is only used to read your YouTube sign-in."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is there an official YouTube Music app for Mac?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Google does not ship one. Dzyga is an unofficial native client that plays your own library from the menu bar."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do I need YouTube Premium?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No separate subscription is needed for the app. It uses your own account; with Premium you get its benefits."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is it safe to give Full Disk Access?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "The access is used to read YouTube cookies from the browser you choose. The code is open, so you can check it yourself."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Songs stopped playing. What now?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Update yt-dlp: brew upgrade yt-dlp."
+   }
+  }
+ ]
+}
+</script>
+</head>
+<body class="ytmusic-tray">
+<div class="ukraine">
+<span class="flag" aria-hidden="true"></span><strong>Stand with Ukraine</strong>
+<a href="https://www.sternenkofund.org/en" rel="noopener" data-goatcounter-click="donate-sternenko">Donate to the Sternenko Community Foundation</a>
+<a href="https://base.monobank.ua/rusoriz" rel="noopener" data-goatcounter-click="donate-monobase">Monthly via monobase</a>
+</div>
+<header class="hero">
+<nav class="wrap">
+<a class="brand" href="./"><img src="icon.png" width="32" height="32" alt="">Dzyga</a>
+<span><a href="uk/" hreflang="uk" lang="uk">Українською</a><a href="https://github.com/mabab/ytmusic-tray">GitHub</a></span>
+</nav>
+<div class="wrap intro">
+<img class="app-icon" src="icon.png" width="104" height="104" alt="Dzyga">
+<h1>YouTube Music player in your Mac menu bar</h1>
+<p class="lead">Dzyga (Дзиґа, Ukrainian for a spinning top) is a small native player: click the menu bar icon and your playlists, liked songs, podcasts and mixes are there. No browser tab, no Electron.</p>
+<p><a class="button" href="https://github.com/mabab/ytmusic-tray/releases/latest" data-goatcounter-click="download-ytmusic-tray">Download for macOS</a></p>
+<p class="req">Free and open source. Apple Silicon, macOS 13 or later. English and Ukrainian interface.</p>
+</div>
+</header>
+<main>
+<section class="wrap">
+<h2>YouTube Music in the menu bar</h2>
+<div class="gallery">
+<div class="shots">
+<figure><img src="screenshots/en/playlists.png" width="720" height="1200" alt="Dzyga playlists tab: playlists made for you, library and mixes"><figcaption>Playlists and mixes</figcaption></figure>
+<figure><img src="screenshots/en/likes.png" width="720" height="1200" alt="Dzyga liked songs list" loading="lazy"><figcaption>Liked songs</figcaption></figure>
+<figure><img src="screenshots/en/queue.png" width="720" height="1200" alt="Dzyga play queue" loading="lazy"><figcaption>Queue</figcaption></figure>
+<figure><img src="screenshots/en/podcasts.png" width="720" height="1200" alt="Dzyga podcasts tab" loading="lazy"><figcaption>Podcasts</figcaption></figure>
+</div>
+</div>
+</section>
+<section class="wrap">
+<h2>What the Mac menu bar music player does</h2>
+<ul class="features">
+<li><h3>Menu bar only</h3><p>A panel drops down from the icon and hides when you click away. No Dock icon, no window to manage.</p></li>
+<li><h3>Native and light</h3><p>Written in Rust, no web engine. With the panel closed it uses well under 1% of a CPU core while music plays.</p></li>
+<li><h3>No separate login</h3><p>Uses the YouTube session of your browser: Chrome, Safari, Firefox, Arc, Brave, Edge, Vivaldi or Opera. YouTube Premium included.</p></li>
+<li><h3>Your library</h3><p>Playlists, liked songs, podcasts, search and the mixes from the YouTube Music home page.</p></li>
+<li><h3>Generated for you</h3><p>Three playlists of songs you have not liked yet, similar to the ones you have.</p></li>
+<li><h3>No gaps, radio</h3><p>Next tracks are prepared ahead, and radio keeps playing similar songs after the queue ends.</p></li>
+<li><h3>Media keys</h3><p>Works with the keyboard media keys and the macOS Now Playing widget.</p></li>
+<li><h3>Accessible</h3><p>Named controls for VoiceOver, full keyboard control, respects Reduce Motion and Increase Contrast.</p></li>
+</ul>
+</section>
+<section class="wrap guide">
+<h2>Listening to YouTube Music on Mac</h2>
+<div>
+<article><h3>YouTube Music without a browser tab</h3><p>A tab with YouTube Music gets lost among the others and is heavy on memory. Dzyga puts the player in the macOS menu bar instead: one click opens a panel with the current track, controls and volume, and clicking away hides it.</p></article>
+<article><h3>A native player, not an Electron wrapper</h3><p>Many desktop players wrap the website in a browser engine. Dzyga is written in Rust with its own interface, so it opens instantly, and with the panel closed it uses well under 1% of a CPU core while music plays.</p></article>
+<article><h3>Your playlists, likes and podcasts</h3><p>Sign in once in your browser and Dzyga shows the same library: playlists, liked songs, podcasts, search and the mixes from the home page. It also builds three playlists of similar songs you have not liked yet.</p></article>
+<article><h3>Media keys and Now Playing on macOS</h3><p>Play, pause and skip from the keyboard media keys or the Now Playing widget. The next tracks are prepared ahead, so songs follow each other without gaps, and radio continues after the queue ends.</p></article>
+</div>
+</section>
+<section class="wrap privacy">
+<h2>Nothing is collected</h2>
+<p>No analytics, telemetry, crash reports or server of its own. Dzyga talks only to YouTube Music and Google, and to GitHub to check for updates. From your browser it keeps only the YouTube cookies.</p>
+</section>
+<section class="wrap narrow">
+<h2>How to install Dzyga on macOS</h2>
+<ol>
+<li>Install the two tools the player relies on with Homebrew: <code>brew install yt-dlp deno</code></li>
+<li>Download <code>dzyga-&lt;version&gt;-arm64.pkg</code> from the latest release and check that <code>shasum -a 256 ~/Downloads/dzyga-*.pkg</code> matches the release notes.</li>
+<li>The app is not notarized by Apple. When macOS says it cannot verify the developer, close the dialog, open System Settings, Privacy &amp; Security, and click <b>Open Anyway</b>.</li>
+<li>Choose the browser where you are signed in to YouTube.</li>
+<li>Give Full Disk Access, needed only to read that browser's YouTube cookies. For Chromium browsers also choose <b>Always Allow</b> in the Keychain dialog.</li>
+</ol>
+<p class="actions"><a class="button" href="https://github.com/mabab/ytmusic-tray/releases/latest" data-goatcounter-click="download-ytmusic-tray">Download for macOS</a>
+<button type="button" class="button ghost" popovertarget="support" data-goatcounter-click="support-ytmusic-tray">Support the project</button></p>
+<div id="support" popover>Support for the project is not open yet. Thank you for your interest!</div>
+</section>
+<section class="wrap narrow">
+<h2>YouTube Music on Mac: questions and answers</h2>
+<details><summary>Can I play YouTube Music on a Mac without a browser tab?</summary><p>Yes. Dzyga plays it from the menu bar with its own lightweight panel. The browser is only used to read your YouTube sign-in.</p></details>
+<details><summary>Is there an official YouTube Music app for Mac?</summary><p>Google does not ship one. Dzyga is an unofficial native client that plays your own library from the menu bar.</p></details>
+<details><summary>Do I need YouTube Premium?</summary><p>No separate subscription is needed for the app. It uses your own account; with Premium you get its benefits.</p></details>
+<details><summary>Is it safe to give Full Disk Access?</summary><p>The access is used to read YouTube cookies from the browser you choose. The code is open, so you can check it yourself.</p></details>
+<details><summary>Songs stopped playing. What now?</summary><p>Update yt-dlp: <code>brew upgrade yt-dlp</code>.</p></details>
+</section>
+</main>
+<footer>
+<div class="wrap">
+<p><a href="https://github.com/mabab/ytmusic-tray">Source on GitHub</a><a href="https://github.com/mabab/ytmusic-tray/blob/main/LICENSE">MIT license</a></p>
+<p>Also by the same author: <a href="https://mabab.github.io/memento/">Memento: free screenshot and screen recorder app for Mac</a></p>
+<p class="fine">Dzyga is an unofficial client, not affiliated with or endorsed by Google or YouTube. Use it at your own discretion.</p>
+
+</div>
+</footer>
+</body>
+</html>
